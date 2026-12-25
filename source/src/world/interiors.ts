@@ -13,6 +13,7 @@ import { TEX, DRAWN, archShape, weather } from '../render/textures';
 
 export interface Room {
   scene: THREE.Scene;
+  setNight?(on: boolean): void;
   walk: Rect[];
   spots: Record<string, THREE.Vector3>;
   update(dt: number, t: number): void;
@@ -519,7 +520,7 @@ export function buildCorridor(): Room {
   const gm = std({ map: TEX.lancet(), emissiveMap: TEX.lancet(), emissive: '#ffffff', emissiveIntensity: 1.05, roughness: 0.4 });
   for (let z = BAY / 2; z < L; z += BAY) { wallWindow(B, scene, gm, -W / 2 + 0.02, 0.95, z, 1.25, 2.3, Math.PI / 2); B.box('darkwood', -W / 2 + 0.3, 0.45, z, 0.45, 0.06, 1.5); /* window seat */ }
   // classroom doors on the right, in pointed arches, with signs
-  const rooms = ['CLASSICS', 'LATIN', 'MATHEMATICS', 'HISTORY'];
+  const rooms = ['CLASSICS', 'LATIN', 'PREFECTS', 'HISTORY'];
   [5.1, 11.9, 22.1, 28.9].forEach((z, i) => {
     B.box('darkwood', W / 2 - 0.06, 1.15, z, 0.1, 2.3, 1.1);
     const ring = new THREE.ExtrudeGeometry((() => { const o = archShape(1.5, 2.2, 2.75); o.holes.push(archShape(1.12, 2.2, 2.5)); return o; })(), { depth: 0.14, bevelEnabled: false, curveSegments: 8 });
@@ -536,6 +537,10 @@ export function buildCorridor(): Room {
   B.box('darkwood', W / 2 - 0.3, 0.9, 32.0, 0.5, 1.8, 1.4);
   for (let i = 0; i < 4; i++) B.put('gold', new THREE.CylinderGeometry(0.06, 0.09, 0.22, 10), W / 2 - 0.3, 1.2 + (i % 2) * 0.5, 31.6 + Math.floor(i / 2) * 0.7);
   for (let z = 4; z < L; z += 10) B.box('iron', -W / 2 + 0.12, 0.45, z + 2.5 - 0.8, 0.1, 0.6, 1.0);
+  // the way out to Raven House, at the far end round the corner
+  B.box('darkwood', 12.0, 1.25, L, 0.1, 2.5, 1.3);
+  { const s2 = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.24), std({ map: DRAWN.sign(['RAVEN HOUSE'], '#1f2d52', '#e7c879', 512, 112), roughness: 0.6 })); s2.position.set(11.93, 2.75, L); s2.rotation.y = -Math.PI / 2; scene.add(s2); }
+  B.box('brass', 11.9, 1.15, L - 0.45, 0.05, 0.05, 0.14);
   // the office door behind the start
   B.box('darkwood', 0, 1.25, 0.05, 1.3, 2.5, 0.1);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.2), std({ map: DRAWN.sign(['HEADMASTER'], '#d4af5a', '#2a1a10', 512, 128), roughness: 0.4, metalness: 0.4 })); plate.position.set(0, 1.9, 0.12); scene.add(plate);
@@ -554,6 +559,202 @@ export function buildCorridor(): Room {
     walk: [{ x0: -1.5, z0: 0.8, x1: 1.5, z1: L + 1.4 }, { x0: -1.5, z0: L - 1.4, x1: 11.5, z1: L + 1.4 }],
     spots: { start: new THREE.Vector3(0, 0, 1.4), gang: new THREE.Vector3(0, 0, 18), wall: new THREE.Vector3(1.55, 0, 19), corner: new THREE.Vector3(4, 0, L) , far: new THREE.Vector3(10, 0, L) },
     update: () => {},
+    groundY: () => 0,
+  };
+}
+
+// ============================================================================================== Day One's rooms
+/** An iron bedstead with a mattress, a blanket in house colours, a pillow, a trunk at its foot and a locker. */
+function bed(B: Builder, x: number, z: number, side: number, blanket: string): void {
+  const hx = x + side * 0.0; // head against the wall at x, foot towards the aisle
+  const fx = x - side * 1.95;
+  const cx = (hx + fx) / 2;
+  // iron ends: two posts, top and bottom rails, upright bars
+  for (const [ex, h] of [[hx - side * 0.04, 1.05], [fx, 0.75]] as [number, number][]) {
+    for (const dz of [-0.46, 0.46]) B.put('iron', new THREE.CylinderGeometry(0.025, 0.025, h, 8), ex, h / 2, z + dz);
+    for (const y of [h - 0.03, 0.28]) B.put('iron', new THREE.CylinderGeometry(0.014, 0.014, 0.92, 6).rotateX(Math.PI / 2), ex, y, z);
+    for (let k = -3; k <= 3; k++) B.put('iron', new THREE.CylinderGeometry(0.008, 0.008, h - 0.31, 5), ex, (h + 0.25) / 2, z + k * 0.12);
+    B.put('brass', new THREE.SphereGeometry(0.035, 8, 6), ex, h + 0.01, z - 0.46); B.put('brass', new THREE.SphereGeometry(0.035, 8, 6), ex, h + 0.01, z + 0.46);
+  }
+  for (const dz of [-0.45, 0.45]) B.box('iron', cx, 0.42, z + dz, 1.95, 0.04, 0.04);
+  B.put('cloth', new RoundedBoxGeometry(1.9, 0.16, 0.88, 2, 0.05), cx, 0.5, z);
+  B.put(blanket, new RoundedBoxGeometry(1.45, 0.07, 0.96, 2, 0.03), cx - side * 0.2, 0.6, z);
+  B.put('cloth', new RoundedBoxGeometry(0.62, 0.11, 0.38, 2, 0.05), hx - side * 0.3, 0.65, z, 0, Math.PI / 2, 0);
+  B.box('darkwood', fx - side * 0.42, 0.25, z, 0.5, 0.5, 0.8);       // trunk
+  B.box('brass', fx - side * 0.42, 0.51, z, 0.52, 0.03, 0.06);
+  B.box('darkwood', hx - side * 0.25, 0.4, z + 0.85, 0.42, 0.8, 0.42); // locker
+}
+
+/** Raven House dormitory: six iron beds, trunks, a sash window at the end, a desk to write home at. */
+export function buildDorm(): Room {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#120e0a');
+  const M = mats();
+  M.boards = std({ map: TEX.wood(), color: '#9a7048', roughness: 0.7 });
+  M.navyB = std({ color: '#25345e', roughness: 0.95 });
+  M.burgB = std({ color: '#6e2230', roughness: 0.95 });
+  M.paper = std({ color: '#f4ecd8', roughness: 0.9 });
+  M.lampshade = std({ color: '#f6e2b0', emissive: '#ffc070', emissiveIntensity: 1.2, side: THREE.DoubleSide });
+  M.plaster = std({ color: '#e6d3b0', roughness: 0.95 });
+  M.rugM = std({ map: DRAWN.rug(), roughness: 0.95 });
+  const B = new Builder(M, { boards: 1.4, panel: 1.3, plaster: 3, darkwood: 1.3, stone: 2.6 });
+  const W = 7, L = 11, H = 3.6;
+  B.box('boards', 0, -0.1, L / 2, W, 0.2, L);
+  for (const s of [-1, 1]) {
+    B.box('plaster', s * (W / 2 + 0.15), H / 2, L / 2, 0.3, H, L);
+    B.box('panel', s * (W / 2 - 0.04), 0.6, L / 2, 0.08, 1.2, L);
+    B.box('darkwood', s * (W / 2 - 0.07), 1.22, L / 2, 0.1, 0.06, L);
+  }
+  B.box('plaster', 0, H / 2, -0.15, W, H, 0.3);
+  B.box('plaster', 0, H / 2, L + 0.15, W, H, 0.3);
+  B.box('plaster', 0, H + 0.1, L / 2, W + 0.6, 0.2, L + 0.6);
+  for (let z = 1; z < L; z += 2.2) B.box('darkwood', 0, H - 0.08, z, W, 0.16, 0.22);
+  B.box('rugM', 0, 0.012, 5.3, 1.3, 0.02, 8.6);
+  // the door in (a real door that can swing: the raid comes through it)
+  B.box('darkwood', 0, 1.15, 0.02, 1.5, 2.4, 0.08); // frame backing
+  const door = new THREE.Group(); door.position.set(-0.6, 0, 0.08);
+  { const d = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.2, 0.06), M.darkwood); d.position.set(0.6, 1.1, 0); d.castShadow = true; door.add(d); const k = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), M.brass); k.position.set(1.05, 1.05, 0.05); door.add(k); }
+  scene.add(door);
+  // sash window at the far end, with curtains and a window seat
+  const winTex = TEX.window();
+  const glass = std({ map: winTex, emissiveMap: winTex, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.4 });
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.0), glass); win.position.set(0, 1.9, L - 0.01); win.rotation.y = Math.PI; scene.add(win);
+  B.box('darkwood', 0, 1.9, L - 0.04, 1.8, 0.08, 0.06); B.box('darkwood', 0, 0.86, L - 0.06, 1.9, 0.1, 0.18); B.box('darkwood', 0, 2.94, L - 0.06, 1.9, 0.1, 0.12);
+  for (const s of [-1, 1]) B.box('burgB', s * 1.15, 1.9, L - 0.12, 0.35, 2.3, 0.08);
+  // six beds: navy and burgundy blankets; yours is on the right by the window
+  [2.3, 5.4, 8.5].forEach((z, i) => { bed(B, W / 2 - 0.08, z, 1, i % 2 ? 'burgB' : 'navyB'); bed(B, -W / 2 + 0.08, z, -1, i % 2 ? 'navyB' : 'burgB'); });
+  // the desk to write home at, a chair, paper and ink
+  B.box('darkwood', -1.9, 0.76, 10.25, 1.2, 0.06, 0.6);
+  for (const [dx, dz] of [[-0.55, -0.25], [0.55, -0.25], [-0.55, 0.25], [0.55, 0.25]]) B.box('darkwood', -1.9 + dx, 0.38, 10.25 + dz, 0.05, 0.76, 0.05);
+  B.box('paper', -1.95, 0.8, 10.2, 0.3, 0.01, 0.4); B.box('soot', -1.6, 0.83, 10.3, 0.06, 0.06, 0.06);
+  B.box('darkwood', -1.9, 0.45, 9.7, 0.45, 0.05, 0.45); B.box('darkwood', -1.9, 0.75, 9.5, 0.45, 0.6, 0.05);
+  // posters, a house list, a hook with dressing gowns
+  const list = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.9), std({ map: DRAWN.noticeboard(), roughness: 0.8 })); list.position.set(1.3, 1.7, 0.1); scene.add(list);
+  portrait(scene, M, 0, -W / 2 + 0.08, 2.2, 5.4, Math.PI / 2, 0.6);
+  // a pendant lamp
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.25, 16, 1, true), M.lampshade); shade.position.set(0, H - 0.75, 5.5); scene.add(shade);
+  B.build(scene);
+  scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && ['plaster', 'panel'].includes(m.name)) m.castShadow = false; });
+
+  const hemi = new THREE.HemisphereLight('#ffeedd', '#4a3420', 1.0); scene.add(hemi);
+  const sun = softSun(scene, new THREE.Vector3(0.2, 0.7, 1), new THREE.Vector3(0, 0, 6), 9, 1.4, '#ffe2b8');
+  const lamp = new THREE.PointLight('#ffc27a', 7, 9, 1.6); lamp.position.set(0, H - 1.0, 5.5); scene.add(lamp);
+  const moonGlow = new THREE.PointLight('#7f9bd6', 0, 8, 1.4); moonGlow.position.set(0, 2.2, L - 1.2); scene.add(moonGlow);
+  // the raid's torch, carried in by Rupert's lot
+  const torch = new THREE.SpotLight('#fff1d0', 0, 12, 0.45, 0.6, 1.2); torch.position.set(0, 1.5, 0.5); torch.target.position.set(0, 0.8, 5); scene.add(torch, torch.target);
+  let night = false;
+  return {
+    scene,
+    walk: [{ x0: -1.35, z0: 0.6, x1: 1.35, z1: 10.3 }, { x0: -2.6, z0: 9.4, x1: 1.35, z1: 10.3 }],
+    spots: {
+      door: new THREE.Vector3(0, 0, 0.9), myBed: new THREE.Vector3(2.4, 0, 8.5), fixerBed: new THREE.Vector3(-2.4, 0, 8.5),
+      desk: new THREE.Vector3(-1.9, 0, 9.6), trapDoor: new THREE.Vector3(0, 0, 1.3), trapWire: new THREE.Vector3(0, 0, 4.0), window: new THREE.Vector3(0, 0, 10.2),
+    },
+    setNight(on: boolean) {
+      night = on;
+      hemi.color.set(on ? '#3a4a78' : '#ffeedd'); hemi.groundColor.set(on ? '#07080c' : '#4a3420'); hemi.intensity = on ? 0.22 : 1.0;
+      sun.color.set(on ? '#8aa6e6' : '#ffe2b8'); sun.intensity = on ? 0.32 : 1.4;
+      scene.environmentIntensity = on ? 0.03 : 0.32;
+      lamp.intensity = on ? 0 : 7; (M.lampshade as THREE.MeshStandardMaterial).emissiveIntensity = on ? 0 : 1.2;
+      moonGlow.intensity = on ? 1.6 : 0; glass.emissive.set(on ? '#7f95c8' : '#ffffff'); glass.emissiveIntensity = on ? 0.5 : 0.9;
+      scene.background = new THREE.Color(on ? '#06080f' : '#120e0a');
+    },
+    update: (_dt, t) => { if (night) torch.intensity = (scene.userData.torch ?? 0) * (1 + Math.sin(t * 9) * 0.05); else torch.intensity = 0; door.rotation.y = -(scene.userData.door ?? 0); if (scene.userData.torchAt) { torch.position.copy(scene.userData.torchAt); torch.target.position.copy(scene.userData.torchLook ?? torch.target.position); } },
+    groundY: () => 0,
+  };
+}
+
+/** Room 4: the Latin classroom. Rows of old desks, a blackboard covered in conjugations, the master's lectern. */
+export function buildClassroom(): Room {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#14100c');
+  const M = mats();
+  M.boards = std({ map: TEX.wood(), color: '#8e6640', roughness: 0.7 });
+  M.board = std({ map: DRAWN.sign(['AMO  AMAS  AMAT', 'AMAMUS  AMATIS  AMANT', 'SVM ES EST'], '#1d2a22', '#e8e4d4', 1024, 420), roughness: 0.9 });
+  const B = new Builder(M, { boards: 1.4, panel: 1.3, plaster: 3, darkwood: 1.2, stone: 2.6, trim: 1.4 });
+  const W = 9, L = 10, H = 4.2;
+  B.box('boards', 0, -0.1, L / 2, W, 0.2, L);
+  for (const s of [-1, 1]) { B.box('plaster', s * (W / 2 + 0.15), H / 2, L / 2, 0.3, H, L); B.box('panel', s * (W / 2 - 0.04), 0.65, L / 2, 0.08, 1.3, L); }
+  B.box('plaster', 0, H / 2, -0.15, W, H, 0.3); B.box('plaster', 0, H / 2, L + 0.15, W, H, 0.3); B.box('plaster', 0, H + 0.1, L / 2, W + 0.6, 0.2, L + 0.6);
+  B.box('panel', 0, 0.65, L - 0.04, W, 1.3, 0.08);
+  // blackboard, chalk ledge, the master's dais and lectern
+  B.box('darkwood', 0, 2.0, L - 0.06, 4.4, 1.9, 0.06);
+  const bb = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.72), M.board); bb.position.set(0, 2.0, L - 0.1); bb.rotation.y = Math.PI; scene.add(bb);
+  B.box('darkwood', 0, 1.06, L - 0.14, 4.3, 0.04, 0.1);
+  B.box('darkwood', 0, 0.1, L - 1.3, W - 0.4, 0.2, 2.2);
+  B.box('darkwood', 1.6, 0.75, L - 1.6, 0.7, 1.1, 0.5); B.box('darkwood', 1.6, 1.32, L - 1.6, 0.8, 0.06, 0.6, 0.0);
+  // three rows of three desks
+  for (const x of [-2.6, 0, 2.6]) for (const z of [2.4, 4.4, 6.4]) {
+    B.box('darkwood', x, 0.74, z, 1.1, 0.06, 0.6);
+    B.box('darkwood', x, 0.4, z + 0.27, 1.1, 0.68, 0.04);
+    for (const dx of [-0.5, 0.5]) B.box('darkwood', x + dx, 0.37, z - 0.25, 0.05, 0.74, 0.05);
+    B.box('darkwood', x, 0.44, z - 0.62, 0.9, 0.05, 0.36); B.box('darkwood', x, 0.7, z - 0.82, 0.9, 0.5, 0.04);
+  }
+  // tall windows on the left; a globe, a bust of Caesar, books
+  const gm = glassMat(1.0);
+  for (const z of [2.6, 6.6]) wallWindow(B, scene, gm, -W / 2 + 0.02, 1.1, z, 1.3, 2.4, Math.PI / 2);
+  B.box('darkwood', W / 2 - 0.22, 1.2, 4, 0.36, 2.4, 2.4);
+  for (let i = 0; i < 4; i++) { B.box('darkwood', W / 2 - 0.4, 0.3 + i * 0.58, 4, 0.08, 0.04, 2.3); B.put('books', new THREE.BoxGeometry(0.28, 0.36, 2.2), W / 2 - 0.3, 0.5 + i * 0.58, 4, 0, -Math.PI / 2 * 0, 0); }
+  B.put('stone', new THREE.SphereGeometry(0.22, 12, 10), -3.4, 1.6, L - 1.0); B.box('stone', -3.4, 0.7, L - 1.0, 0.35, 1.4, 0.35);
+  B.put('brass', new THREE.SphereGeometry(0.2, 14, 10), 3.4, 1.15, L - 1.0); B.box('darkwood', 3.4, 0.45, L - 1.0, 0.4, 0.9, 0.4);
+  portrait(scene, M, 3, W / 2 - 0.1, 2.6, 7.8, -Math.PI / 2, 0.8);
+  B.build(scene);
+  scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && ['plaster', 'panel'].includes(m.name)) m.castShadow = false; });
+  scene.add(new THREE.HemisphereLight('#ffeedd', '#4a3420', 1.15));
+  softSun(scene, new THREE.Vector3(-0.8, 0.6, 0.2), new THREE.Vector3(0, 0, 5), 9, 1.6, '#ffe2b8');
+  for (const z of [2.6, 6.6]) shaft(scene, -W / 2 + 0.1, 3.2, z, 1.3, 3.8, Math.PI / 2, -0.8, 0.08);
+  return {
+    scene, walk: [{ x0: -3.8, z0: 0.6, x1: 3.8, z1: 8.4 }],
+    spots: { door: new THREE.Vector3(3.6, 0, 0.8), mySeat: new THREE.Vector3(0, 0, 3.8), lectern: new THREE.Vector3(1.6, 0.2, 8.1), front: new THREE.Vector3(0, 0.2, 8.6) },
+    update: () => {}, groundY: (x, z) => (z > L - 2.4 && Math.abs(x) < W / 2 - 0.2 ? 0.2 : 0),
+  };
+}
+
+/** The Prefects' Common Room: leather armchairs by the fire, trophies, a desk at the window. Out of bounds. */
+export function buildPrefects(): Room {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#120e0a');
+  const M = mats();
+  M.boards = std({ map: TEX.wood(), color: '#7e5838', roughness: 0.65 });
+  M.rugM = std({ map: DRAWN.rug(), roughness: 0.95 });
+  M.fire = std({ color: '#ffb060', emissive: '#ff7a20', emissiveIntensity: 2.4 });
+  const B = new Builder(M, { boards: 1.4, panel: 1.3, plaster: 3, darkwood: 1.2, stone: 2.2 });
+  const W = 7, L = 8, H = 3.8;
+  B.box('boards', 0, -0.1, L / 2, W, 0.2, L);
+  for (const s of [-1, 1]) { B.box('panel', s * (W / 2 + 0.1), H / 2, L / 2, 0.2, H, L); }
+  B.box('panel', 0, H / 2, -0.1, W, H, 0.2); B.box('panel', 0, H / 2, L + 0.1, W, H, 0.2); B.box('plaster', 0, H + 0.1, L / 2, W + 0.6, 0.2, L + 0.6);
+  B.box('rugM', 0, 0.01, 4.2, 3.2, 0.02, 2.6);
+  // fireplace on the left wall
+  B.box('stone', -W / 2 + 0.3, 0.75, 4.2, 0.6, 1.5, 1.9); B.box('soot', -W / 2 + 0.55, 0.45, 4.2, 0.12, 0.8, 1.0); B.box('stone', -W / 2 + 0.35, 1.55, 4.2, 0.8, 0.1, 2.2);
+  B.put('fire', new THREE.ConeGeometry(0.2, 0.4, 7), -W / 2 + 0.55, 0.3, 4.1); B.put('fire', new THREE.ConeGeometry(0.15, 0.3, 7), -W / 2 + 0.55, 0.25, 4.4);
+  // two armchairs and a chesterfield facing the fire
+  const RB = (w: number, h: number, d: number) => new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * 0.3);
+  const chair = (x: number, z: number, ry: number) => {
+    B.put('leather', RB(0.85, 0.42, 0.85), x, 0.24, z, 0, ry);
+    B.put('leather', RB(0.85, 0.62, 0.2), x + Math.sin(ry) * -0.35, 0.72, z + Math.cos(ry) * -0.35, 0, ry);
+    for (const sd of [-1, 1]) B.put('leather', RB(0.16, 0.3, 0.8), x + Math.cos(ry) * sd * 0.38, 0.55, z - Math.sin(ry) * sd * 0.38, 0, ry);
+  };
+  chair(-1.2, 2.6, -Math.PI / 2 - 0.5); chair(-1.2, 5.8, -Math.PI / 2 + 0.5);
+  B.put('leather', RB(0.9, 0.42, 2.2), 0.4, 0.24, 4.2); B.put('leather', RB(0.22, 0.62, 2.3), 0.78, 0.72, 4.2);
+  for (const sz of [-1, 1]) B.put('leather', RB(0.85, 0.32, 0.18), 0.42, 0.58, 4.2 + sz * 1.08);
+  // the desk chair Rupert sits on
+  B.box('darkwood', 1.8, 0.44, 6.45, 0.5, 0.05, 0.45); B.box('darkwood', 1.8, 0.75, 6.2, 0.5, 0.6, 0.05);
+  // the desk at the window (where Rupert sits with his back to the room) and trophies
+  B.box('darkwood', 1.8, 0.76, L - 0.7, 1.6, 0.06, 0.7);
+  for (const [dx, dz] of [[-0.75, -0.3], [0.75, -0.3], [-0.75, 0.3], [0.75, 0.3]]) B.box('darkwood', 1.8 + dx, 0.38, L - 0.7 + dz, 0.05, 0.76, 0.05);
+  const gm = glassMat(1.0); wallWindow(B, scene, gm, 1.8, 1.0, L - 0.02, 1.4, 2.2, Math.PI);
+  B.box('darkwood', W / 2 - 0.25, 1.1, 2.2, 0.4, 2.2, 1.6);
+  for (let i = 0; i < 6; i++) B.put('gold', new THREE.CylinderGeometry(0.06, 0.1, 0.26, 10), W / 2 - 0.25, 0.9 + (i % 3) * 0.55, 1.7 + Math.floor(i / 3) * 0.9);
+  portrait(scene, M, 2, 0, 2.3, L - 0.02 - 0.06, Math.PI, 0.75);
+  B.build(scene);
+  scene.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && ['plaster', 'panel'].includes(m.name)) m.castShadow = false; });
+  scene.add(new THREE.HemisphereLight('#ffe9cc', '#4a3420', 0.9));
+  softSun(scene, new THREE.Vector3(0.2, 0.7, 1), new THREE.Vector3(0, 0, 4), 7, 1.2, '#ffdcaa');
+  const fire = new THREE.PointLight('#ff9a40', 10, 7, 1.6); fire.position.set(-W / 2 + 1.0, 0.8, 4.2); scene.add(fire);
+  return {
+    scene, walk: [{ x0: -2.2, z0: 0.6, x1: 3.0, z1: 7.0 }],
+    spots: { door: new THREE.Vector3(0, 0, 0.9), desk: new THREE.Vector3(1.8, 0, 6.9), bag: new THREE.Vector3(-2.0, 0, 6.6) },
+    update: (_dt, t) => { fire.intensity = 10 + Math.sin(t * 11) * 1.4 + Math.sin(t * 5.3) * 1.0; },
     groundY: () => 0,
   };
 }

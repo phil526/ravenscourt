@@ -232,7 +232,17 @@ export class Audio {
     n.connect(f).connect(g).connect(out); n.start(at, Math.random()); n.stop(at + dur + 0.05);
   }
 
-  play(name: 'tick' | 'chime' | 'door' | 'carDoor' | 'bell' | 'caw' | 'whoosh' | 'sting' | 'thud' | 'shutter' | 'grab' | 'boot' | 'clockTick' | 'pop', vol = 1): void {
+  /** One sung note (the class chanting along): a soft vowel-ish tone at the given pitch. */
+  tone(freq: number, dur = 0.3, vol = 0.25): void {
+    const ctx = this.ctx; if (!ctx || !this.sfxBus) return;
+    const at = ctx.currentTime;
+    for (const [mul, a] of [[1, 1], [2, 0.35], [3, 0.12]] as [number, number][]) {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = freq * mul;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * a * 0.5, at + 0.03); g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+      o.connect(g).connect(this.sfxBus); o.start(at); o.stop(at + dur + 0.02);
+    }
+  }
+  play(name: 'tick' | 'chime' | 'door' | 'carDoor' | 'bell' | 'caw' | 'whoosh' | 'sting' | 'thud' | 'shutter' | 'grab' | 'boot' | 'clockTick' | 'pop' | 'splash' | 'punch' | 'creak' | 'alarm' | 'miss' | 'scribble', vol = 1): void {
     const ctx = this.ctx; if (!ctx) return;
     const at = ctx.currentTime + 0.005;
     const src = (buf: AudioBuffer, v: number) => { const s = ctx.createBufferSource(); s.buffer = buf; const g = ctx.createGain(); g.gain.value = v; s.connect(g).connect(this.sfxBus); s.start(at); };
@@ -267,6 +277,12 @@ export class Audio {
       case 'grab': { this.noiseHit(at, 0.18, 'bandpass', 1200, 0.8, 0.5 * vol); break; }
       case 'boot': { this.noiseHit(at, 0.3, 'lowpass', 600, 0.8, 0.5 * vol); break; }
       case 'clockTick': { this.noiseHit(at, 0.02, 'bandpass', 3500, 4, 0.25 * vol); break; }
+      case 'splash': { this.noiseHit(at, 0.6, 'lowpass', 2200, 0.7, 0.9 * vol); this.noiseHit(at + 0.05, 0.4, 'bandpass', 900, 0.8, 0.6 * vol); break; }
+      case 'punch': { this.noiseHit(at, 0.08, 'lowpass', 1400, 1, 0.9 * vol); const o = ctx.createOscillator(); o.frequency.setValueAtTime(160, at); o.frequency.exponentialRampToValueAtTime(50, at + 0.12); const g = ctx.createGain(); g.gain.setValueAtTime(0.7 * vol, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.16); o.connect(g).connect(this.sfxBus); o.start(at); o.stop(at + 0.17); break; }
+      case 'creak': { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(180, at); o.frequency.linearRampToValueAtTime(260, at + 0.5); o.frequency.linearRampToValueAtTime(150, at + 1.1); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 6; const g = ctx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.08 * vol, at + 0.1); g.gain.linearRampToValueAtTime(0, at + 1.15); o.connect(f).connect(g).connect(this.sfxBus); o.start(at); o.stop(at + 1.2); break; }
+      case 'alarm': { for (let i = 0; i < 10; i++) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 1250; const g = ctx.createGain(); const t0 = at + i * 0.12; g.gain.setValueAtTime(0.05 * vol, t0); g.gain.setValueAtTime(0, t0 + 0.07); o.connect(g).connect(this.sfxBus); o.start(t0); o.stop(t0 + 0.08); } break; }
+      case 'miss': { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(220, at); o.frequency.exponentialRampToValueAtTime(140, at + 0.18); const g = ctx.createGain(); g.gain.setValueAtTime(0.12 * vol, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.22); o.connect(g).connect(this.sfxBus); o.start(at); o.stop(at + 0.23); break; }
+      case 'scribble': { this.noiseHit(at, 0.12, 'bandpass', 4200, 2, 0.18 * vol); this.noiseHit(at + 0.13, 0.1, 'bandpass', 3600, 2, 0.14 * vol); break; }
       case 'pop': { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(500, at); o.frequency.exponentialRampToValueAtTime(1200, at + 0.08); const g = ctx.createGain(); g.gain.setValueAtTime(0.2 * vol, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.15); o.connect(g).connect(this.sfxBus); o.start(at); o.stop(at + 0.16); break; }
     }
   }

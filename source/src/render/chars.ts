@@ -35,6 +35,8 @@ export interface Spec {
   faceLong?: number;         // stretches the head (the Headmaster's long face)
   trouser?: string;
   scale?: number;
+  model?: string;            // a background pupil: borrow this 3D model
+  tint?: string;             // ...tinted a little so they don't all look alike
 }
 
 interface Prop { headR: number; neck: number; torso: number; thigh: number; shin: number; shoulder: number; armUp: number; armLo: number; limbR: number; torsoW: number; hipW: number; handR: number; foot: number }

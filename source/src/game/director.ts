@@ -149,6 +149,8 @@ export class Director {
     });
   }
   get choosing(): boolean { return !!this.choice; }
+  /** Close the reply choices without a pick (the comeback timer ran out). */
+  cancelChoice(v: number): void { if (this.choice) { const c = this.choice; this.choice = null; this.ui.hideChoices(); c(v); } }
 
   /** Stop driving the camera (the player's camera takes over). */
   release(): void { this.shot = null; this.hold = null; }
