@@ -345,12 +345,12 @@ export function buildExterior(quality: 'high' | 'low'): Exterior {
     // ---- the entrance hall seen (and walked into) through the open doors
     {
       const zc = (v0 + v1) / 2, F = 1.2, hw = VW / 2;
-      B.box('flags', 0, F + 0.01, zc, VW, 0.02, VD);
+      B.box('flags', 0, F - 0.04, zc, VW, 0.12, VD + 0.4);
       // oak panelling to 2.6 m, a gilt dado, warm plaster above, a moulded cornice and a beamed ceiling
       for (const s of [-1, 1]) {
         B.box('door', s * (hw - 0.05), F + 1.3, zc, 0.1, 2.6, VD);
-        for (let k = 0; k < 6; k++) B.box('panel', s * (hw - 0.11), F + 1.25, v0 - 0.7 - k * 1.12, 0.04, 1.9, 0.86);
-        B.box('gilt', s * (hw - 0.12), F + 2.62, zc, 0.06, 0.08, VD);
+        for (let k = 0; k < 6; k++) B.box('panel', s * (hw - 0.12), F + 1.25, v0 - 0.7 - k * 1.12, 0.06, 1.9, 0.86);
+        B.box('gilt', s * (hw - 0.13), F + 2.62, zc, 0.08, 0.08, VD);
         B.box('plaster', s * (hw - 0.02), (F + 2.6 + VC) / 2, zc, 0.04, VC - F - 2.6, VD);
         B.box('trim', s * (hw - 0.18), VC - 0.25, zc, 0.36, 0.5, VD);
       }
@@ -362,26 +362,26 @@ export function buildExterior(quality: 'high' | 'low'): Exterior {
       B.box('beam', 0, F + 3.25, v1 + 0.14, VW, 0.18, 0.16);
       for (const s of [-1, 1]) {
         B.box('beam', s * 0.86, F + 1.35, v1 + 0.15, 0.12, 2.7, 0.14);
-        B.put('lit', new THREE.PlaneGeometry(0.62, 1.5), s * 0.42, F + 1.75, v1 + 0.13, 0, 0, 0, 1, false);
-        B.box('beam', s * 0.42, F + 0.6, v1 + 0.14, 0.7, 0.9, 0.05);
-        for (let k = 0; k < 2; k++) B.box('panel', s * (1.55 + k * 0.85), F + 1.4, v1 + 0.13, 0.66, 2.2, 0.03);
+        B.put('lit', new THREE.PlaneGeometry(0.62, 1.5), s * 0.42, F + 1.75, v1 + 0.16, 0, 0, 0, 1, false);
+        B.box('beam', s * 0.42, F + 0.6, v1 + 0.15, 0.7, 0.9, 0.08);
+        for (let k = 0; k < 2; k++) B.box('panel', s * (1.55 + k * 0.85), F + 1.4, v1 + 0.15, 0.66, 2.2, 0.06);
       }
       B.box('beam', 0, F + 2.75, v1 + 0.15, 1.84, 0.12, 0.14);
       // runner up the middle, a hall table, a clock and portraits
       const rug = new THREE.Mesh(new THREE.PlaneGeometry(1.5, VD - 0.6), new THREE.MeshStandardMaterial({ map: DRAWN.rug(), roughness: 0.95 }));
-      rug.rotation.x = -Math.PI / 2; rug.position.set(0, F + 0.025, zc); rug.receiveShadow = true; scene.add(rug);
+      rug.rotation.x = -Math.PI / 2; rug.position.set(0, F + 0.045, zc); rug.receiveShadow = true; scene.add(rug);
       B.box('beam', 2.45, F + 0.82, -3.6, 0.5, 0.06, 1.5);
       for (const dz of [-0.65, 0.65]) for (const dx of [-0.2, 0.2]) B.box('beam', 2.45 + dx, F + 0.4, -3.6 + dz, 0.05, 0.8, 0.05);
       B.put('gold', new THREE.CylinderGeometry(0.07, 0.11, 0.3, 10), 2.45, F + 1.0, -3.3);
       B.box('beam', -2.6, F + 1.1, -4.6, 0.5, 2.2, 0.45);
-      B.put('gold', new THREE.CircleGeometry(0.17, 20), -2.34, F + 1.75, -4.6, 0, Math.PI / 2, 0, 1, false);
+      B.put('gold', new THREE.CircleGeometry(0.17, 20), -2.32, F + 1.75, -4.6, 0, Math.PI / 2, 0, 1, false);
       const pm = (i: number) => new THREE.MeshStandardMaterial({ map: TEX.portrait(i), roughness: 0.6 });
       const portraits: [number, number, number][] = [[-1, -1.6, 0], [-1, -3.8, 1], [1, -1.6, 2], [1, -5.0, 3]];
       for (const [sx, z, i] of portraits) {
-        const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.25), pm(i)); pic.position.set(sx * (hw - 0.105), F + 4.1, z); pic.rotation.y = -sx * Math.PI / 2; scene.add(pic);
+        const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.25), pm(i)); pic.position.set(sx * (hw - 0.12), F + 4.1, z); pic.rotation.y = -sx * Math.PI / 2; scene.add(pic);
         B.box('gilt', sx * (hw - 0.06), F + 4.1, z, 0.06, 1.45, 1.15);
       }
-      { const pic = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), pm(0)); pic.position.set(0, F + 5.3, v1 + 0.115); scene.add(pic); B.box('gilt', 0, F + 5.3, v1 + 0.07, 1.75, 2.25, 0.06); }
+      { const pic = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.0), pm(0)); pic.position.set(0, F + 5.3, v1 + 0.13); scene.add(pic); B.box('gilt', 0, F + 5.3, v1 + 0.07, 1.75, 2.25, 0.06); }
       // a hanging lantern and two sconces give it its own warm light
       B.box('iron', 0, VC - 0.8, -2.4, 0.03, 1.2, 0.03);
       B.put('lamp', new THREE.CylinderGeometry(0.28, 0.2, 0.55, 6, 1, true), 0, VC - 1.65, -2.4, 0, 0, 0, 1, false);
@@ -615,6 +615,12 @@ export function buildExterior(quality: 'high' | 'low'): Exterior {
     }
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.2), new THREE.MeshStandardMaterial({ map: DRAWN.sign(['RAVENSCOURT COLLEGE', 'Founded 1440'], '#1f2d52', '#e7c879', 1024, 320), roughness: 0.6 }));
     sign.position.set(6.4, 2.6, 190.75); scene.add(sign);
+    // clipped box hedges line the avenue, broken at each lamp, with a stone kerb along the gravel
+    for (let z = 52; z < 186; z += 22) for (const s of [-1, 1]) {
+      B.box('hedge', s * 6.4, 0.45, z + 11, 1.1, 0.9, 19.6);
+      B.box('hedge', s * 6.4, 0.95, z + 11, 0.9, 0.12, 19.2);
+    }
+    for (const s of [-1, 1]) B.box('trim', s * 4.08, 0.04, 125, 0.18, 0.1, 126);
     // drive lamps
     for (let z = 52; z < 186; z += 22) for (const s of [-1, 1]) {
       B.put('iron', new THREE.CylinderGeometry(0.07, 0.1, 3.6, 6), s * 5.2, 1.8, z);
@@ -725,9 +731,17 @@ export function buildExterior(quality: 'high' | 'low'): Exterior {
   const sc = sun.shadow.camera; sc.left = -75; sc.right = 75; sc.top = 75; sc.bottom = -75; sc.near = 1; sc.far = 400;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
   scene.add(sun, sun.target);
+  // The shadow box follows the action, but only in whole shadow-map texels: sliding it smoothly made every shadow
+  // edge crawl and shimmer as the camera or the player moved (the flicker in the doorway).
+  const texel = (sc.right - sc.left) / sm;
+  const lx = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
+  const ly = new THREE.Vector3().crossVectors(sunDir, lx).normalize();
+  const snapF = new THREE.Vector3();
   const placeSun = (focus: THREE.Vector3) => {
-    sun.target.position.copy(focus);
-    sun.position.copy(focus).addScaledVector(sunDir, 200);
+    const a = Math.round(focus.dot(lx) / texel) * texel, b = Math.round(focus.dot(ly) / texel) * texel, c = focus.dot(sunDir);
+    snapF.copy(lx).multiplyScalar(a).addScaledVector(ly, b).addScaledVector(sunDir, c);
+    sun.target.position.copy(snapF);
+    sun.position.copy(snapF).addScaledVector(sunDir, 200);
   };
   placeSun(new THREE.Vector3(0, 0, 10));
   // warm bounce off the sunlit stone onto the forecourt

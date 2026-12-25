@@ -86,7 +86,7 @@ export class Car {
   /** distance travelled (drives the wheels) */
   private dist = 0;
   speed = 0;
-  private bounce = 0;
+  private bounce = 0; private pitch = 0;
 
   constructor(colour = '#24493b') {
     const paint = new THREE.MeshPhysicalMaterial({ color: colour, roughness: 0.42, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
@@ -313,6 +313,8 @@ export class Car {
 
   /** Put the car on a curve at a distance (metres) from its start. Returns false once past the end. */
   follow(curve: THREE.CatmullRomCurve3, d: number, dt: number): boolean {
+    // fine arc-length table, so equal steps along the drive are equal steps on screen
+    if (curve.arcLengthDivisions < 2000) { curve.arcLengthDivisions = 2000; curve.updateArcLengths(); }
     const len = curve.getLength();
     const u = Math.min(1, Math.max(0, d / len));
     const p = curve.getPointAt(u), tg = curve.getTangentAt(u);
@@ -328,11 +330,15 @@ export class Car {
     this.dist += moved;
     for (const w of this.wheels) w.rotation.x = this.dist / 0.34;
     const sp = dt > 0 ? moved / dt : 0;
-    this.speed += (sp - this.speed) * Math.min(1, dt * 4);
-    // a little body roll and bob over the gravel
-    this.bounce += dt * (4 + this.speed);
-    this.body.position.y = Math.sin(this.bounce * 3.1) * 0.008 * Math.min(1, this.speed / 3) + Math.sin(this.bounce * 7.3) * 0.004 * Math.min(1, this.speed / 3);
-    this.body.rotation.x = -Math.min(0.03, Math.max(-0.03, (sp - this.speed) * 0.02));
+    const prev = this.speed;
+    this.speed += (sp - this.speed) * Math.min(1, dt * 3);
+    // a well-sprung estate: a slow, gentle float on its springs, and a soft nose-dip when braking
+    const k = Math.min(1, this.speed / 4);
+    this.bounce += dt;
+    this.body.position.y = (Math.sin(this.bounce * 7.0) * 0.0035 + Math.sin(this.bounce * 4.3 + 1.3) * 0.0025) * k;
+    const acc = dt > 0 ? (this.speed - prev) / dt : 0;
+    this.pitch += (Math.max(-0.018, Math.min(0.018, -acc * 0.006)) - this.pitch) * Math.min(1, dt * 2.5);
+    this.body.rotation.x = this.pitch;
   }
 
   /** World position of a seat (for placing characters). */

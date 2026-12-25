@@ -166,7 +166,7 @@ export class UI {
     document.body.append(this.fadeEl, this.lbTop, this.lbBot, this.root);
     // title
     const logo = el('div', 'logo', `${CREST_SVG}<h1>RAVENSCOURT</h1><div class="sub">First Day</div><div class="rule"></div>`);
-    this.title.append(logo, this.titleMenu.root, el('div', 'ver', 'Vertical slice 0.7.1'));
+    this.title.append(logo, this.titleMenu.root, el('div', 'ver', 'Vertical slice 0.7.2'));
     // select
     this.select.append(el('div', 'head', 'Who is starting at Ravenscourt today?<small>Choose your new pupil</small>'), this.cardsEl);
     const la = el('div', 'arrow', '‹'); la.style.left = '2vw'; const ra = el('div', 'arrow', '›'); ra.style.right = '2vw';
