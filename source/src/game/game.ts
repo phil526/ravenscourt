@@ -97,7 +97,7 @@ const KID_LINES: Record<string, Record<string, string>> = {
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
-  readonly cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 2000);
+  readonly cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 2000); // near 0.1: twice the depth precision, no shimmering seams far off
   readonly ui = new UI();
   readonly input = new Input();
   readonly dir: Director;
@@ -520,7 +520,7 @@ export class Game {
     return () => { const r = c.root; const h = r.rotation.y; const p = r.getWorldPosition(new THREE.Vector3()); return p.add(V(-x * Math.cos(h) + z * Math.sin(h), y, x * Math.sin(h) + z * Math.cos(h))); };
   }
   private headOf(c: Character, dy = 0): () => THREE.Vector3 { return () => c.head.getWorldPosition(new THREE.Vector3()).add(V(0, dy, 0)); }
-  private inCar(x: number, y: number, z: number): () => THREE.Vector3 { return () => this.car.body.localToWorld(V(x, y, z)); }
+  private inCar(x: number, y: number, z: number): () => THREE.Vector3 { return () => this.car.root.localToWorld(V(x, y, z)); }
 
   // ------------------------------------------------------------ 1. arrival
   private async scene1(): Promise<void> {
@@ -537,6 +537,7 @@ export class Game {
     this.music('title');
 
     await this.cutscene(async () => {
+      D.handheld = 0.2; // a steady camera for the drive
       // high over the drive, the car tiny, the school vast at the end of the avenue
       D.cut(V(10, 34, 300), V(0, 26, 0), 42);
       void this.ui.fade(0, 1.4);
@@ -556,7 +557,7 @@ export class Game {
       D.cut(this.inCar(-0.5, 1.4, 2.4), this.inCar(-0.25, 1.15, -0.3), 34);
       await this.line(dad, 'And it\'s all paid for by the scholarship. So... don\'t break anything.', 'happy');
       // through the gates
-      if (this.carDist() < 95) { D.cut(V(-7, 1.2, 182), this.inCar(0, 0.9, 1), 38); await this.untilCar(118); }
+      if (this.carDist() < 95) { D.cut(V(-3.3, 1.35, 182), this.inCar(0, 0.9, 1), 40); await this.untilCar(118); }
       D.cut(V(-14, 1.4, 50), this.inCar(0, 0.9, 0), 34);
       this.ui.place('', '', 0.1);
       await this.untilCar(this.carLen - 26);
@@ -596,6 +597,7 @@ export class Game {
       });
       kid.sitting = 0; kid.lean = 0;
       // 4. a step away from the car, turning towards the school
+      D.handheld = 0.6;
       await D.walk(kid, [[-1.95, 14.2]], 1.2, (x, z) => ext.groundY(x, z), Math.PI);
       audio.play('carDoor', 0.8);
       this.car.rearDoor.rotation.y = 0;
@@ -1086,7 +1088,8 @@ export class Game {
     this.input.poll(now);
     if (!this.paused) {
       this.t += dt;
-      this.dir.update(dt);
+      // the car moves first, so any camera riding with it (and everyone sat in it) uses this frame's position,
+      // not last frame's: that one-frame lag was what made the drive judder
       // the car
       if (this.carCurve && this.carD < this.carTarget) {
         const left = this.carTarget - this.carD;
@@ -1097,7 +1100,9 @@ export class Game {
         const near = Math.max(0, 1 - this.car.root.position.distanceTo(this.cam.position) / 70);
         audio.car(this.carD < this.carTarget ? v : 0, this.carD < this.carTarget ? 0.15 + 0.85 * near : 0);
         if (this.carD >= this.carTarget) { this.carCurve = null; this.car.spin(0, dt); }
+        this.car.root.updateMatrixWorld(true);
       }
+      this.dir.update(dt);
       // the engine only ever runs while the car is actually driving in the scene on screen
       if (audio.carRunning && (!this.carCurve || this.key !== 'ext' || !this.car.root.visible)) audio.car(0, 0);
       // free roam
