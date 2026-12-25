@@ -18,6 +18,7 @@ import { Input, type Nav } from './input';
 import { Player, type Area } from './player';
 import { Post } from '../render/post';
 import { audio, type Track } from '../audio/audio';
+import '../vendor/fsb.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { SkinnedBody } from '../render/skinned';
@@ -155,6 +156,10 @@ export class Game {
     requestAnimationFrame(n => this.loop(n));
     (window as unknown as { __game: Game }).__game = this;
     (window as unknown as { __audio: typeof audio }).__audio = audio;
+    // full screen button, top right of the main menu, in the school's navy and gold
+    const fsb = (window as unknown as { FSB?: { when(f: () => boolean): void; style(o: Record<string, string | number>): void } }).FSB;
+    fsb?.style({ bg: 'rgba(22,32,66,.85)', fg: '#f3d98b', border: '2px solid #c9a24a', radius: '6px' });
+    fsb?.when(() => this.mode === 'title');
   }
 
   // ---------------------------------------------------------------------------------------------- plumbing
