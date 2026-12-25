@@ -16,6 +16,10 @@ export class Input {
   onPause: () => void = () => {};
   onGesture: () => void = () => {};
   onDevice: () => void = () => {};
+  /** Day One: the phone (Y / P / Tab), switching its tabs (LB RB / Tab) and putting it away (B) while walking about */
+  onPhone: () => void = () => {};
+  onPhoneTab: (d: number) => void = () => {};
+  onFreeBack: () => boolean = () => false;
   padActive = false; touchSeen = false;
   touchX = 0; touchY = 0;
   run = false;
@@ -66,12 +70,14 @@ export class Input {
     if (performance.now() - this.padAt < 120) { e.preventDefault(); return; }
     this.keyAt = performance.now();
     if (this.padActive) { this.padActive = false; this.onDevice(); }
-    const game = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'KeyE', 'ShiftLeft'];
+    const game = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter', 'KeyE', 'ShiftLeft', 'Tab'];
     if (game.includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     this.held.add(e.code);
-    if (e.code === 'Escape' || e.code === 'KeyP') { if (this.free) { this.onPause(); return; } }
     if (this.free) {
+      if (e.code === 'Escape') { if (!this.onFreeBack()) this.onPause(); return; }
+      if (e.code === 'KeyP') { this.onPhone(); return; }
+      if (e.code === 'Tab') { this.onPhoneTab(e.shiftKey ? -1 : 1); return; }
       if (e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space') { this.actEdge = true; this.mashCount++; }
       return;
     }
@@ -92,6 +98,10 @@ export class Input {
       if (repeat) return;
       if (key === 'GamepadA') { this.actEdge = true; this.mashCount++; }
       else if (key === 'GamepadMenu' || key === 'GamepadView') this.onPause();
+      else if (key === 'GamepadY') this.onPhone();
+      else if (key === 'GamepadB') this.onFreeBack();
+      else if (key === 'GamepadLeftShoulder') this.onPhoneTab(-1);
+      else if (key === 'GamepadRightShoulder') this.onPhoneTab(1);
       return;
     }
     if (dir) { this.onNav(dir as Nav); return; }
@@ -139,6 +149,10 @@ export class Input {
       if (this.free) {
         if (hit(PAD.a)) { this.actEdge = true; this.mashCount++; act(); }
         if (hit(PAD.menu) || hit(PAD.view)) { act(); this.onPause(); }
+        if (hit(PAD.y)) { act(); this.onPhone(); }
+        if (hit(PAD.b)) { act(); this.onFreeBack(); }
+        if (hit(PAD.lb)) { act(); this.onPhoneTab(-1); }
+        if (hit(PAD.rb)) { act(); this.onPhoneTab(1); }
       } else {
         let go: Nav | '' = '';
         const turned = (k: 'left' | 'right' | 'up' | 'down') => next[k] && !d[k];

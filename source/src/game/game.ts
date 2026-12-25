@@ -10,7 +10,11 @@ import { Character, KIDS, CAST, parents, type Spec, type Expr, type Pose } from 
 import { buildExterior, skyDome, type Exterior } from '../world/exterior';
 import { TEX } from '../render/textures';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildHall, buildOffice, buildCorridor, type Room } from '../world/interiors';
+import { buildHall, buildOffice, buildCorridor, buildDorm, buildClassroom, buildPrefects, type Room } from '../world/interiors';
+import { freshDay, loadDay, clock, TIMES, ORDER, CLIQUES, type DayState, type Chapter, type Clique } from './day';
+import { DayUI, type MapPin } from './dayui';
+import { DayOne } from './dayone';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { Car } from '../world/car';
 import { Director, type VP } from './director';
 import { UI } from './ui';
@@ -48,6 +52,9 @@ const TRIPO_CAST = [
   { id: 'piers', name: 'Piers', role: 'Always one step behind Rupert.', h: 1.6 },
 ];
 const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/** One untouched parse per model, only ever copied (for the pupils in the background) */
+const pristineCache = new Map<string, ReturnType<typeof loadModel>>();
+function pristine(u: string): ReturnType<typeof loadModel> { let p = pristineCache.get(u); if (!p) { p = loadModel(u); pristineCache.set(u, p); } return p; }
 // Textures inside the models are decoded straight from their bytes too: three.js would hand them over as blob:
 // addresses, which the Claude link's page can also refuse.
 gltfLoader.register(parser => {
@@ -77,7 +84,23 @@ async function loadModel(u: string) {
   return gltfLoader.parseAsync(buf, '');
 }
 
-type Key = 'ext' | 'hall' | 'office' | 'corridor';
+type Key = 'ext' | 'hall' | 'office' | 'corridor' | 'dorm' | 'class' | 'prefects';
+export type { Key };
+/** Your school bag: a battered satchel, the thing Minty takes and the day is about getting back. */
+function makeSatchel(): THREE.Group {
+  const g = new THREE.Group();
+  const leather = new THREE.MeshStandardMaterial({ color: '#7a4a26', roughness: 0.75 });
+  const dark = new THREE.MeshStandardMaterial({ color: '#4a2c16', roughness: 0.8 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 0.35, metalness: 0.8 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.1), leather); body.castShadow = true; g.add(body);
+  const flap = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.16, 0.012), dark); flap.position.set(0, 0.05, 0.056); g.add(flap);
+  for (const x of [-0.09, 0.09]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, 0.01), brass); b.position.set(x, -0.03, 0.064); g.add(b); }
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 4, 16, Math.PI), dark); strap.position.y = 0.12; g.add(strap);
+  // a patch Mum sewed on: the family initial in gold
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), brass); patch.position.set(0.12, 0.08, 0.063); g.add(patch);
+  return g;
+}
+
 type Mode = 'title' | 'select' | 'cast' | 'cut' | 'free' | 'end';
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -101,33 +124,43 @@ export class Game {
   readonly ui = new UI();
   readonly input = new Input();
   readonly dir: Director;
-  private post: Post;
-  private quality: 'high' | 'low';
-  private ext: Exterior;
-  private rooms: Record<Exclude<Key, 'ext'>, Room>;
-  private key: Key = 'ext';
-  private mode: Mode = 'title';
-  private paused = false;
-  private actors: Character[] = [];
-  private kids: Character[] = [];
+  post: Post;
+  quality: 'high' | 'low';
+  ext: Exterior;
+  rooms: Record<Exclude<Key, 'ext'>, Room>;
+  key: Key = 'ext';
+  mode: Mode = 'title';
+  paused = false;
+  actors: Character[] = [];
+  kids: Character[] = [];
   kid!: Character; mum!: Character; dad!: Character;
-  private cast: Record<string, Character> = {};
-  private car = new Car();
-  private carD = 0; private carCurve: THREE.CatmullRomCurve3 | null = null; private carSpeed = 0; private carTarget = 0; private carLen = 0;
-  private player: Player | null = null;
-  private area: Area | null = null;
-  private freeCheck: (() => boolean) | null = null;
-  private freeTick: ((dt: number) => void) | null = null;
-  private freeDone: (() => void) | null = null;
-  private marker: THREE.Mesh;
-  private selIdx = 0;
-  private t = 0;
-  private last = performance.now();
-  private stoodUp = false;
-  private officeChoice = 0;
-  private mashing = false;
-  private settings = { sound: true };
-  private chapterRun = 0;
+  cast: Record<string, Character> = {};
+  car = new Car();
+  carD = 0; private carCurve: THREE.CatmullRomCurve3 | null = null; private carSpeed = 0; private carTarget = 0; private carLen = 0;
+  player: Player | null = null;
+  area: Area | null = null;
+  freeCheck: (() => boolean) | null = null;
+  freeTick: ((dt: number) => void) | null = null;
+  freeDone: (() => void) | null = null;
+  marker: THREE.Mesh;
+  selIdx = 0;
+  t = 0;
+  last = performance.now();
+  stoodUp = false;
+  officeChoice = 0;
+  mashing = false;
+  settings = { sound: true };
+  chapterRun = 0;
+  // ---- Day One
+  dui: DayUI;
+  dayone: DayOne;
+  day: DayState = freshDay(0);
+  /** things to do in free roam: walk up to one and press A */
+  hot: { at: THREE.Vector3; r: number; label: () => string | null; act: () => void; key?: Key }[] = [];
+  extras: Character[] = [];
+  satchel = makeSatchel();
+  mapPins: (() => MapPin[]) | null = null;
+  onSnap: (() => void) | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, quality: 'high' | 'low') {
     this.renderer = renderer; this.quality = quality;
@@ -135,7 +168,9 @@ export class Game {
     this.dir = new Director(this.cam, this.ui);
     this.dir.onCut = p => { if (this.mode === 'cut' && p.distanceTo(this.cam.position) > 14) this.xfade(0.55); };
     this.ext = buildExterior(quality);
-    this.rooms = { hall: buildHall(), office: buildOffice(), corridor: buildCorridor() };
+    this.rooms = { hall: buildHall(), office: buildOffice(), corridor: buildCorridor(), dorm: buildDorm(), class: buildClassroom(), prefects: buildPrefects() };
+    this.dui = new DayUI(this.ui.hud);
+    this.dayone = new DayOne(this);
     this.makeEnvironments();
     try { Object.assign(this.settings, JSON.parse(localStorage.getItem('ravenscourt.settings') || '{}')); } catch { /* fresh */ }
     audio.setVolumes(this.settings.sound ? 0.7 : 0, this.settings.sound ? 0.9 : 0);
@@ -150,6 +185,7 @@ export class Game {
     this.ext.scene.add(this.car.root);
     this.hookInput();
     this.hookTouch();
+    this.hookPhone();
     addEventListener('resize', () => this.resize());
     this.resize();
     this.showTitle();
@@ -163,34 +199,43 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------------------------- plumbing
-  private addActor(s: Spec): Character {
+  addActor(s: Spec): Character {
     const c = new Character(s);
     c.onStep = foot => {
       if (!this.inScene(c)) return;
       const d = c.root.getWorldPosition(new THREE.Vector3()).distanceTo(this.cam.position);
       if (d > 14) return;
-      const surf = this.key === 'ext' ? (c.root.position.z < 6.8 && Math.abs(c.root.position.x) < 6 ? 'stone' : 'gravel') : this.key === 'office' ? 'wood' : 'stone';
+      const surf = this.key === 'ext' ? (c.root.position.z < 6.8 && Math.abs(c.root.position.x) < 6 ? 'stone' : 'gravel') : this.key === 'office' || this.key === 'dorm' || this.key === 'class' || this.key === 'prefects' ? 'wood' : 'stone';
       audio.step(surf, foot, Math.min(1, 2.2 / Math.max(1, d)) * (c === this.kid ? 1 : 0.8));
     };
     this.actors.push(c);
-    const url = new URLSearchParams(location.search).has('nomodels') ? undefined : MODELS[s.id];
-    if (url) loadModel(url).then(g => {
+    const url = new URLSearchParams(location.search).has('nomodels') ? undefined : MODELS[s.model ?? s.id];
+    if (url && s.model) {
+      // a background pupil: a copy of a pristine (never posed) parse of that model, with its own materials
+      pristine(url).then(g => {
+        const sc = SkeletonUtils.clone(g.scene);
+        const tint = new THREE.Color(s.tint ?? '#ffffff');
+        sc.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (Array.isArray(m.material) ? m.material.map(x => x.clone()) : m.material.clone()) as THREE.Material; const mm = m.material as THREE.MeshStandardMaterial; if (mm.color) mm.color.multiply(tint); } });
+        this.bodies.set(c, new SkinnedBody(c, sc, { yaw: modelYaw(s.model!) }));
+        if (c.bag) c.bag.visible = false;
+      }).catch(e => console.warn('extra', s.id, e));
+    } else if (url) loadModel(url).then(g => {
       // Tripo exports face +X; the rig faces +Z
       this.bodies.set(c, new SkinnedBody(c, g.scene, { yaw: modelYaw(s.id) }));
       if (c.bag) c.bag.visible = false;   // the rig's rucksack was sized for the old figure
     }).catch(e => console.warn('model', s.id, e));
     return c;
   }
-  private bodies = new Map<Character, SkinnedBody>();
-  private sceneOf(k: Key): THREE.Scene { return k === 'ext' ? this.ext.scene : this.rooms[k].scene; }
-  private get scene(): THREE.Scene { return this.sceneOf(this.key); }
-  private inScene(c: Character): boolean { let o: THREE.Object3D | null = c.root; while (o) { if (o === this.scene) return true; o = o.parent; } return false; }
-  private setScene(k: Key): void {
+  bodies = new Map<Character, SkinnedBody>();
+  sceneOf(k: Key): THREE.Scene { return k === 'ext' ? this.ext.scene : this.rooms[k].scene; }
+  get scene(): THREE.Scene { return this.sceneOf(this.key); }
+  inScene(c: Character): boolean { let o: THREE.Object3D | null = c.root; while (o) { if (o === this.scene) return true; o = o.parent; } return false; }
+  setScene(k: Key): void {
     if (k !== this.key) this.xfade(0.8);
     this.key = k;
     this.scene.add(this.marker);
   }
-  private put(c: Character, k: Key, x: number, z: number, heading = 0, y?: number): Character {
+  put(c: Character, k: Key, x: number, z: number, heading = 0, y?: number): Character {
     this.sceneOf(k).add(c.root);
     const gy = y ?? (k === 'ext' ? this.ext.groundY(x, z) : 0);
     c.place(x, z, heading, gy);
@@ -199,9 +244,9 @@ export class Game {
     return c;
   }
   /** Dissolve: freeze the frame on screen as it is now and fade it out over whatever is drawn next. */
-  private snap: HTMLCanvasElement | null = null;
-  private lastX = -1;
-  private xfade(secs: number): void {
+  snap: HTMLCanvasElement | null = null;
+  lastX = -1;
+  xfade(secs: number): void {
     const now = performance.now();
     if (now - this.lastX < 120 || this.mode === 'title' || this.mode === 'select' || this.mode === 'cast') return;
     if (parseFloat(getComputedStyle(this.ui.fadeEl).opacity) > 0.4) return; // already black: nothing to dissolve from
@@ -220,23 +265,23 @@ export class Game {
     void sn.offsetWidth;
     sn.style.transition = `opacity ${secs}s ease-in-out`; sn.style.opacity = '0';
   }
-  private hide(...cs: Character[]): void { for (const c of cs) c.root.removeFromParent(); }
-  private resize(): void {
+  hide(...cs: Character[]): void { for (const c of cs) c.root.removeFromParent(); }
+  resize(): void {
     this.renderer.setSize(innerWidth, innerHeight);
     this.post.setSize(innerWidth * this.renderer.getPixelRatio(), innerHeight * this.renderer.getPixelRatio());
     this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix();
   }
-  private music(t: Track): void { audio.music(t); }
-  private saveSettings(): void { try { localStorage.setItem('ravenscourt.settings', JSON.stringify(this.settings)); } catch { /* private mode */ } }
-  private soundLabel(): string { return `Sound: ${this.settings.sound ? 'On' : 'Off'}`; }
-  private toggleSound(menu: { label(i: number, h: string): void }, idx: number): void {
+  music(t: Track): void { audio.music(t); }
+  saveSettings(): void { try { localStorage.setItem('ravenscourt.settings', JSON.stringify(this.settings)); } catch { /* private mode */ } }
+  soundLabel(): string { return `Sound: ${this.settings.sound ? 'On' : 'Off'}`; }
+  toggleSound(menu: { label(i: number, h: string): void }, idx: number): void {
     this.settings.sound = !this.settings.sound; this.saveSettings();
     audio.setVolumes(this.settings.sound ? 0.7 : 0, this.settings.sound ? 0.9 : 0);
     menu.label(idx, this.soundLabel());
   }
 
   // ---------------------------------------------------------------------------------------------- input
-  private hookInput(): void {
+  hookInput(): void {
     const inp = this.input;
     inp.attachLook(this.renderer.domElement);
     inp.onGesture = () => audio.unlock();
@@ -248,7 +293,7 @@ export class Game {
     // a tap or click anywhere during a cutscene moves the dialogue on
     this.renderer.domElement.addEventListener('pointerdown', () => { if (this.mode === 'cut' && !this.paused && !this.dir.choosing) { if (this.mashing) inp.pressAct(); else this.dir.advance(); } });
   }
-  private nav(d: Nav): void {
+  nav(d: Nav): void {
     if (this.paused) { if (d === 'back') this.togglePause(); else this.ui.pauseMenu.nav(d); return; }
     switch (this.mode) {
       case 'title': this.ui.titleMenu.nav(d); break;
@@ -272,7 +317,7 @@ export class Game {
       default: break;
     }
   }
-  private hookTouch(): void {
+  hookTouch(): void {
     const ui = this.ui, inp = this.input;
     let id = -1;
     const moveStick = (e: PointerEvent) => {
@@ -290,7 +335,85 @@ export class Game {
     ui.pbtn.addEventListener('pointerdown', e => { e.stopPropagation(); this.togglePause(); });
   }
 
-  private togglePause(): void {
+  hookPhone(): void {
+    const inp = this.input, d = this.dui;
+    const toggle = () => {
+      if (this.mode !== 'free' || this.paused) return;
+      if (!this.day.phone) { d.toast('Phone', 'Mr Briggs has it. You get it back at lights out.'); audio.play('miss'); return; }
+      d.openPhone(!d.phoneOpen); audio.play(d.phoneOpen ? 'pop' : 'tick');
+      if (d.phoneOpen) this.paintPhone();
+    };
+    inp.onPhone = toggle; d.onPhoneButton = toggle;
+    inp.onPhoneTab = dd => { if (d.phoneOpen) { d.cycleTab(dd); audio.play('tick'); this.paintPhone(); } };
+    d.onTab = () => { audio.play('tick'); this.paintPhone(); };
+    inp.onFreeBack = () => { if (d.phoneOpen) { d.openPhone(false); audio.play('tick'); return true; } return false; };
+  }
+  paintPhone(): void { this.dui.paintPhone(this.day, this.input.padActive, this.key === 'corridor' && this.mapPins ? this.mapPins() : []); }
+  closePhone(): void { this.dui.openPhone(false); }
+  // ---- Day One bookkeeping: standing with each group, conduct marks, the house group chat, the clock
+  rep(c: Clique, n: number, why = ''): void {
+    if (!n) return;
+    this.day.rep[c] = Math.max(-5, Math.min(5, this.day.rep[c] + n));
+    const name = CLIQUES.find(k => k.id === c)!.name;
+    this.dui.toast('House standing', `${name} ${n > 0 ? '▲'.repeat(Math.min(2, n)) : '▼'.repeat(Math.min(2, -n))}${why ? ' · ' + why : ''}`, 'rep', 3.6);
+  }
+  goodwill(n: number, why = ''): void { this.day.goodwill += n; this.dui.toast('Staff goodwill', `${n > 0 ? '▲' : '▼'}${why ? ' · ' + why : ''}`, 'rep', 3.4); }
+  conduct(n: number, why = ''): void {
+    this.day.conduct = Math.min(5, this.day.conduct + n); this.dui.setConduct(this.day.conduct);
+    this.dui.toast('Conduct mark', why || 'Noted by Mr Briggs.', 'rep', 4);
+    if (this.day.conduct >= 5) this.dui.toast('The Bursar', 'Five conduct marks. Your scholarship is under review.', 'rep', 6);
+  }
+  chat(who: string, text: string, me = false): void {
+    this.day.chat.push({ who, text, me });
+    if (this.day.chat.length > 40) this.day.chat.shift();
+    if (this.dui.phoneOpen) this.paintPhone();
+    else if (this.day.phone) { this.dui.toast('Raven House 🐦 · ' + who, text); audio.play('pop', 0.5); }
+  }
+  setTime(ch: Chapter | number, where?: string): void {
+    if (typeof ch === 'number') this.day.minutes = ch; else { this.day.minutes = TIMES[ch][0]; where = TIMES[ch][1]; }
+    this.timeWhere = where ?? this.timeWhere;
+    this.dui.setClock(clock(this.day.minutes), this.timeWhere);
+  }
+  timeWhere = '';
+  /** Background pupils, made the first time they're needed. Never a copy of the pupil you're playing. */
+  extra(i: number): Character {
+    while (this.extras.length <= i) {
+      const n = this.extras.length;
+      const models = ['tobi', 'amara', 'ollie'].filter(m => m !== this.kid.spec.id);
+      const m = models[n % models.length];
+      const base = KIDS.find(k => k.id === m)!;
+      const tints = ['#ffffff', '#f2e6ff', '#e6f0ff', '#fff0e0', '#eaffea', '#ffe8ec'];
+      const c = this.addActor({ ...base, id: 'x' + n, name: 'Pupil', model: m, tint: tints[n % tints.length], scale: (base.scale ?? 1) * (0.93 + ((n * 37) % 11) / 100) });
+      this.extras.push(c);
+    }
+    return this.extras[i];
+  }
+  /** Run a little scene in the middle of walking about, then hand control straight back. */
+  async interlude(fn: () => Promise<void>): Promise<void> {
+    if (this.mode !== 'free') return;
+    this.closePhone();
+    this.input.free = false; this.ui.prompt(null);
+    await this.cutscene(fn);
+    if (!this.freeDone) return;   // the scene ended the roam
+    this.mode = 'free'; this.input.free = true; this.ui.letterbox(false); this.dir.handheld = 0; this.dir.release();
+  }
+  /** Walk through a door to another room while still walking about. */
+  async goRoom(k: Key, x: number, z: number, heading: number, camBox?: THREE.Box3): Promise<void> {
+    this.closePhone();
+    this.input.free = false; this.ui.prompt(null);
+    audio.play('door');
+    await this.ui.fade(1, 0.35);
+    this.setScene(k);
+    const room = this.rooms[k as Exclude<Key, 'ext'>];
+    this.put(this.kid, k, x, z, heading);
+    this.area = { walk: room.walk, groundY: room.groundY, camBox };
+    this.player?.behind();
+    if (this.player) { this.player.update(1, this.input, this.cam, this.area); }
+    void this.ui.fade(0, 0.35);
+    this.input.free = this.mode === 'free';
+  }
+
+  togglePause(): void {
     if (this.mode !== 'cut' && this.mode !== 'free') return;
     this.paused = !this.paused;
     if (this.paused) {
@@ -305,29 +428,32 @@ export class Game {
     }
     this.ui.show('pause', this.paused);
   }
-  private skip(): void { this.dir.fast = true; this.dir.flush(); }
-  private restart(): void {
+  skip(): void { this.dir.fast = true; this.dir.flush(); }
+  restart(): void {
     this.chapterRun++;
     this.dir.fast = true; this.dir.flush(); this.dir.fast = false;
     this.ui.hideDialog(); this.ui.hideChoices(); this.ui.objective(null); this.ui.prompt(null); this.ui.mash(false); this.ui.letterbox(false);
     this.endFree();
+    this.hot = []; this.mapPins = null; this.onSnap = null; this.closePhone();
+    this.dui.showHud(false); this.dui.witTimer(false); this.dui.fightRing(false); this.dui.hearts(false); this.dui.linesShow(false); this.dui.lane.classList.remove('on');
     if (this.carCurve) { this.carCurve = null; audio.car(0, 0); }
     this.showTitle();
   }
 
   // ---------------------------------------------------------------------------------------------- title & select
-  private showTitle(): void {
+  showTitle(): void {
     this.mode = 'title';
     this.ui.show('end', false); this.ui.show('select', false); this.ui.show('title', true);
     this.ui.fade(0, 0.8);
     this.setScene('ext');
     for (const c of this.actors) this.hide(c);
     this.car.root.visible = false;
-    const items = [
-      { label: 'Begin', act: () => this.showSelect() },
-      { label: 'Meet the cast', act: () => this.showCast() },
-      { label: this.soundLabel(), act: () => this.toggleSound(this.ui.titleMenu, 2) },
-    ];
+    const saved = loadDay();
+    const items: { label: string; act: () => void }[] = [];
+    if (saved) items.push({ label: `Continue · ${KIDS[saved.kid].name}, ${clock(TIMES[saved.saved as Chapter][0])}`, act: () => this.continueDay(saved) });
+    items.push({ label: saved ? 'New day' : 'Begin', act: () => this.showSelect() }, { label: 'Meet the cast', act: () => this.showCast() });
+    const si = items.length;
+    items.push({ label: this.soundLabel(), act: () => this.toggleSound(this.ui.titleMenu, si) });
     if (ARCADE) items.push({ label: 'Back to arcade', act: goToArcade });
     this.ui.titleMenu.set(items);
     this.dir.handheld = 0;
@@ -345,10 +471,10 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------------------------- cast viewer
-  private castIdx = 0; private castYaw = 0.5; private castDrag: number | null = null; private castSpin = 0;
-  private castRoot = new THREE.Group();
-  private castModels = new Map<string, Promise<THREE.Object3D>>();
-  private castModel(id: string, h: number): Promise<THREE.Object3D> {
+  castIdx = 0; private castYaw = 0.5; private castDrag: number | null = null; private castSpin = 0;
+  castRoot = new THREE.Group();
+  castModels = new Map<string, Promise<THREE.Object3D>>();
+  castModel(id: string, h: number): Promise<THREE.Object3D> {
     let p = this.castModels.get(id);
     if (!p) {
       p = loadModel(castUrl(id)!).then(g => {
@@ -367,7 +493,7 @@ export class Game {
     }
     return p;
   }
-  private showCast(): void {
+  showCast(): void {
     this.mode = 'cast';
     this.ui.show('title', false); this.ui.show('cast', true);
     this.setScene('ext');
@@ -381,7 +507,7 @@ export class Game {
     this.ui.onCastBack = () => this.closeCast();
     this.castMove(0);
   }
-  private castMove(d: number): void {
+  castMove(d: number): void {
     if (d) audio.play('tick');
     this.castIdx = (this.castIdx + d + TRIPO_CAST.length) % TRIPO_CAST.length;
     const c = TRIPO_CAST[this.castIdx], idx = this.castIdx;
@@ -395,12 +521,12 @@ export class Game {
       const n = TRIPO_CAST[(idx + 1) % TRIPO_CAST.length]; void this.castModel(n.id, n.h);
     }).catch(e => { console.warn('cast', c.id, e); this.ui.setCast(c.name, 'Could not load this model', idx, TRIPO_CAST.length, false); });
   }
-  private closeCast(): void {
+  closeCast(): void {
     audio.play('tick');
     this.castRoot.removeFromParent(); this.ui.show('cast', false);
     this.showTitle();
   }
-  private hookCastDrag(): void {
+  hookCastDrag(): void {
     const cv = this.renderer.domElement;
     cv.addEventListener('pointerdown', e => { if (this.mode === 'cast') { this.castDrag = e.clientX; this.castSpin = 0; } });
     addEventListener('pointermove', e => { if (this.mode === 'cast' && this.castDrag !== null) { const dx = e.clientX - this.castDrag; this.castDrag = e.clientX; this.castYaw += dx * 0.012; this.castSpin = Math.max(-3, Math.min(3, dx * 0.012 * 12)); } });
@@ -408,7 +534,7 @@ export class Game {
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
   }
 
-  private showSelect(): void {
+  showSelect(): void {
     this.mode = 'select';
     this.ui.show('title', false); this.ui.show('select', true);
     this.setScene('ext');
@@ -418,16 +544,22 @@ export class Game {
     this.dir.cut(V(0, 1.15, 17.2), V(0, 0.62, 11), 34);
     this.paintSel();
   }
-  private moveSel(d: number): void { this.selIdx = (this.selIdx + d + 3) % 3; audio.play('tick'); this.paintSel(); }
-  private paintSel(): void {
+  moveSel(d: number): void { this.selIdx = (this.selIdx + d + 3) % 3; audio.play('tick'); this.paintSel(); }
+  paintSel(): void {
     this.ui.selCard(this.selIdx);
     this.kids.forEach((k, i) => { const on = i === this.selIdx; k.setPose(on ? 'wave' : 'idle'); k.waving = on; k.lookTarget = on ? this.cam.position.clone() : null; k.heading = on ? 0 : (i - this.selIdx) * -0.35; });
     const x = (this.selIdx - 1) * 1.25;
     void this.dir.move(V(x * 0.6, 1.15, 16.6), V(x * 0.75, 0.6, 11), 0.5, 'out', 33);
   }
-  private pickKid(i: number, from?: 'door' | 'office' | 'corridor' | 'bully'): void {
+  continueDay(d: DayState): void {
+    this.ui.show('title', false);
+    this.pickKid(d.kid, d.saved as Chapter, d);
+  }
+  pickKid(i: number, from?: Chapter, resume?: DayState): void {
     audio.play('chime');
     this.selIdx = i;
+    this.day = resume ? { ...resume } : freshDay(i);
+    this.dui.setConduct(this.day.conduct); this.dui.setPhoneOk(this.day.phone);
     this.kid = this.kids[i];
     const [ms, ds] = parents(this.kid.spec);
     if (this.mum) { this.actors.splice(this.actors.indexOf(this.mum), 1); this.actors.splice(this.actors.indexOf(this.dad), 1); this.hide(this.mum, this.dad); }
@@ -439,7 +571,8 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------------------------- free roam
-  private free(objective: string, area: Area, check: () => boolean, markerAt?: THREE.Vector3, tick?: (dt: number) => void): Promise<void> {
+  free(objective: string, area: Area, check: () => boolean, markerAt?: THREE.Vector3, tick?: (dt: number) => void): Promise<void> {
+    if (!this.alive()) return Promise.resolve();
     this.mode = 'free';
     this.input.free = true;
     this.ui.letterbox(false); this.ui.objective(objective);
@@ -450,19 +583,43 @@ export class Game {
     if (markerAt) { this.marker.position.copy(markerAt); this.marker.visible = true; this.scene.add(this.marker); } else this.marker.visible = false;
     return new Promise(res => { this.freeDone = res; });
   }
-  private endFree(): void {
+  /** The nearest thing to do in reach gets the A prompt; A does it. With the camera up, A takes a photo. */
+  hotTick(): void {
+    const act = this.input.takeAct();
+    if (this.dui.phoneOpen) {
+      this.ui.prompt(null);
+      if (this.dui.tab === 'map') this.paintPhone();
+      if (act && this.dui.tab === 'camera') this.onSnap?.();
+      return;
+    }
+    const p = this.kid.root.position;
+    let best: (typeof this.hot)[number] | null = null, bd = 1e9, label: string | null = null;
+    for (const h of this.hot) {
+      if (h.key && h.key !== this.key) continue;
+      const d = Math.hypot(h.at.x - p.x, h.at.z - p.z);
+      if (d > h.r || d >= bd) continue;
+      const l = h.label(); if (!l) continue;
+      best = h; bd = d; label = l;
+    }
+    this.ui.prompt(label);
+    if (act && best) { audio.play('tick'); best.act(); }
+  }
+  liveRun = -1;
+  alive(): boolean { return this.liveRun === this.chapterRun; }
+  endFree(): void {
     this.input.free = false; this.marker.visible = false; this.ui.objective(null); this.ui.prompt(null);
     this.freeCheck = null; this.freeTick = null; this.kid && (this.kid.speed = 0);
+    this.hot = []; this.mapPins = null; this.onSnap = null; this.closePhone();
     const d = this.freeDone; this.freeDone = null; d?.();
   }
 
   // ---------------------------------------------------------------------------------------------- the car
-  private drive(curve: THREE.CatmullRomCurve3, from: number, to: number, speed: number): void {
+  drive(curve: THREE.CatmullRomCurve3, from: number, to: number, speed: number): void {
     this.carCurve = curve; this.carD = from; this.carTarget = to; this.carSpeed = speed; this.carLen = curve.getLength();
   }
-  private carDist(): number { return this.carD; }
-  private untilCar(d: number): Promise<void> { return this.dir.task(() => this.carD >= d || !this.carCurve); }
-  private seat(c: Character, which: 'driver' | 'mum' | 'rear'): void {
+  carDist(): number { return this.carD; }
+  untilCar(d: number): Promise<void> { return this.dir.task(() => this.carD >= d || !this.carCurve); }
+  seat(c: Character, which: 'driver' | 'mum' | 'rear'): void {
     this.car.body.add(c.root);
     const s = this.car.seats[which];
     c.place(s.x, s.z, 0, s.y); c.sitting = 1; c.sitH = this.car.sitH; c.speed = 0; c.setPose(which === 'driver' ? 'hold' : 'idle');
@@ -470,34 +627,55 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------------------------- Chapter One
-  private async chapter(from?: 'door' | 'office' | 'corridor' | 'bully'): Promise<void> {
+  async chapter(from?: Chapter): Promise<void> {
     const run = ++this.chapterRun;
+    this.liveRun = run;
     const alive = () => run === this.chapterRun;
-    this.stoodUp = false; this.officeChoice = 0;
-    const order = ['drive', 'door', 'office', 'corridor', 'bully'];
-    const at = order.indexOf(from ?? 'drive');
+    this.stoodUp = this.day.stoodUp; this.officeChoice = this.day.office;
+    const at = ORDER.indexOf(from ?? 'drive');
     await this.ui.fade(1, 0.6);
     if (!alive()) return;
     this.mode = 'cut';
+    this.dui.showHud(true);
+    if (at <= 4) await this.chapterOne(at, alive);
+    if (!alive()) return;
+    this.day.stoodUp = this.stoodUp; this.day.office = this.officeChoice;
+    for (const c of this.actors) this.hide(c);
+    const D1 = this.dayone;
+    const parts: [Chapter, () => Promise<void>][] = [['dorm', () => D1.dorm()], ['latin', () => D1.latin()], ['lunch', () => D1.lunch()], ['roam', () => D1.roam()], ['night', () => D1.night()]];
+    for (const [ch, fn] of parts) {
+      if (at > ORDER.indexOf(ch)) continue;
+      this.mode = 'cut';
+      this.setTime(ch);
+      await fn();
+      if (!alive()) return;
+      for (const c of this.actors) this.hide(c);
+    }
+    this.showEnd();
+  }
+  async chapterOne(at: number, alive: () => boolean): Promise<void> {
+    this.setTime('drive');
     if (at <= 0) await this.scene1();
     else { for (const c of this.actors) this.hide(c); this.car.root.visible = false; this.put(this.kid, 'ext', -1.95, 14.2, Math.PI); this.put(this.cast.briggs, 'ext', 0.9, 3.4, 0, 1.2); this.ui.fade(0, 0.2); }
     if (!alive()) return;
+    this.setTime('door');
     if (at <= 1) await this.roamToDoor();
     if (!alive()) return;
     this.mode = 'cut';
+    this.setTime('office');
     if (at <= 2) await this.scene2(at === 2);
     if (!alive()) return;
+    this.setTime('corridor');
     if (at <= 3) await this.roamCorridor();
     if (!alive()) return;
     this.mode = 'cut';
     if (at === 4) { await this.roamCorridorSetup(); this.put(this.kid, 'corridor', 0, 12.2, 0); }
+    this.setTime('bully');
     await this.scene3();
-    if (!alive()) return;
-    this.showEnd();
   }
 
   /** Run part of the script as a skippable cutscene. */
-  private async cutscene(fn: () => Promise<void>): Promise<void> {
+  async cutscene(fn: () => Promise<void>): Promise<void> {
     this.mode = 'cut'; this.input.free = false;
     this.ui.letterbox(true);
     this.ui.skipHint(this.input.padActive ? 'Menu: skip' : 'Esc: skip');
@@ -505,7 +683,8 @@ export class Game {
     try { await fn(); } finally { this.dir.fast = false; this.ui.hideDialog(); this.ui.skipHint(''); }
   }
 
-  private line(c: Character | null, text: string, expr?: Expr, o: { pose?: Pose; look?: Character | THREE.Vector3 | null; auto?: number; name?: string } = {}): Promise<void> {
+  line(c: Character | null, text: string, expr?: Expr, o: { pose?: Pose; look?: Character | THREE.Vector3 | null; auto?: number; name?: string } = {}): Promise<void> {
+    if (!this.alive()) return Promise.resolve();
     if (c) {
       if (expr) c.setExpr(expr);
       if (o.pose) c.setPose(o.pose);
@@ -514,16 +693,16 @@ export class Game {
     const name = o.name ?? (c ? (c === this.kid ? c.spec.name : c === this.mum ? 'Mum' : c === this.dad ? 'Dad' : c.spec.id === 'head' ? 'The Headmaster' : c.spec.name) : null);
     return this.dir.say(c, name, text, { auto: o.auto });
   }
-  private kl(key: string): string { return KID_LINES[this.kid.spec.id][key]; }
+  kl(key: string): string { return KID_LINES[this.kid.spec.id][key]; }
   /** A camera position defined in a character's own space (x right, y up, z forward), recomputed every frame. */
-  private rel(c: Character, x: number, y: number, z: number): () => THREE.Vector3 {
+  rel(c: Character, x: number, y: number, z: number): () => THREE.Vector3 {
     return () => { const r = c.root; const h = r.rotation.y; const p = r.getWorldPosition(new THREE.Vector3()); return p.add(V(-x * Math.cos(h) + z * Math.sin(h), y, x * Math.sin(h) + z * Math.cos(h))); };
   }
-  private headOf(c: Character, dy = 0): () => THREE.Vector3 { return () => c.head.getWorldPosition(new THREE.Vector3()).add(V(0, dy, 0)); }
-  private inCar(x: number, y: number, z: number): () => THREE.Vector3 { return () => this.car.root.localToWorld(V(x, y, z)); }
+  headOf(c: Character, dy = 0): () => THREE.Vector3 { return () => c.head.getWorldPosition(new THREE.Vector3()).add(V(0, dy, 0)); }
+  inCar(x: number, y: number, z: number): () => THREE.Vector3 { return () => this.car.root.localToWorld(V(x, y, z)); }
 
   // ------------------------------------------------------------ 1. arrival
-  private async scene1(): Promise<void> {
+  async scene1(): Promise<void> {
     const kid = this.kid, mum = this.mum, dad = this.dad, D = this.dir, ext = this.ext;
     this.setScene('ext');
     for (const c of this.actors) this.hide(c);
@@ -632,9 +811,28 @@ export class Game {
       mum.setExpr('kind'); dad.setExpr('happy');
       await D.walk(mum, [[-2.5, 14.3]], 1.2, () => 0);
       mum.faceTowards(kid.root.position.x, kid.root.position.z); kid.faceTowards(-2.5, 14.3);
-      mum.setPose('hug'); kid.setPose('hug'); kid.setExpr('sad');
-      await this.line(mum, 'Phone us tonight. And eat a vegetable.', 'kind', { look: kid });
-      mum.setPose('idle'); kid.setPose('idle');
+      await this.line(mum, 'I made you flapjacks. They\'re in the tin. Don\'t eat them all at once.', 'kind', { look: kid, pose: 'present' });
+      mum.setPose('idle');
+      // how do you say goodbye, with half the school watching from the windows?
+      D.cut(this.rel(kid, 0.5, 1.35, -1.2), this.headOf(mum, -0.1), 38);
+      const pick = this.alive() ? await this.dir.choose('Say goodbye to Mum', ['Give her a big hug', 'A quick wave', 'Play it cool']) : 1;
+      this.day.goodbye = (['hug', 'wave', 'cool'] as const)[pick];
+      D.cut(V(-1.9, 1.25, 10.4), V(-1.9, 0.95, 14.5), 40);
+      if (pick === 0) {
+        mum.setPose('hug'); kid.setPose('hug'); kid.setExpr('sad');
+        await this.line(mum, 'Oh, come here. Phone us tonight. And eat a vegetable.', 'kind', { look: kid });
+        mum.setPose('idle'); kid.setPose('idle');
+      } else if (pick === 1) {
+        kid.setPose('wave'); kid.waving = true; kid.setExpr('happy');
+        await this.line(mum, 'A wave? Is that all I get? Fine. Phone us tonight.', 'kind', { look: kid });
+        kid.setPose('idle'); kid.waving = false;
+      } else {
+        kid.setPose('pocket'); kid.setExpr('cold');
+        await this.line(kid, 'Mum. People are looking. I\'m fine.', 'cold', { look: mum });
+        mum.setExpr('sad');
+        await this.line(mum, 'Right. Course. Too cool for your mum now.', 'sad', { look: kid });
+        kid.setPose('idle');
+      }
       await D.walk(mum, [[-2.9, 14.6]], 0.8, () => 0);
       kid.faceTowards(dad.root.position.x, dad.root.position.z); dad.faceTowards(kid.root.position.x, kid.root.position.z);
       await D.wait(0.3);
@@ -668,7 +866,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ 2. up to the door
-  private async roamToDoor(): Promise<void> {
+  async roamToDoor(): Promise<void> {
     const kid = this.kid, ext = this.ext;
     kid.faceTowards(0, 0, true);
     this.music('wonder');
@@ -677,7 +875,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ 3. Briggs, the tour, the Headmaster
-  private async scene2(officeOnly = false): Promise<void> {
+  async scene2(officeOnly = false): Promise<void> {
     const kid = this.kid, D = this.dir, br = this.cast.briggs, head = this.cast.head;
     const hall = this.rooms.hall, cor = this.rooms.corridor, off = this.rooms.office;
     this.endFree();
@@ -754,7 +952,7 @@ export class Game {
     this.hide(head);
   }
 
-  private async officeScene(): Promise<void> {
+  async officeScene(): Promise<void> {
     const kid = this.kid, D = this.dir, br = this.cast.briggs, head = this.cast.head;
     {
       // ---- the Headmaster's study
@@ -813,7 +1011,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ 4. following Briggs down the Upper Corridor
-  private async roamCorridorSetup(): Promise<void> {
+  async roamCorridorSetup(): Promise<void> {
     const kid = this.kid, br = this.cast.briggs;
     const g = this.cast;
     this.setScene('corridor');
@@ -826,7 +1024,7 @@ export class Game {
     void kid; void br;
   }
 
-  private async roamCorridor(): Promise<void> {
+  async roamCorridor(): Promise<void> {
     const kid = this.kid, br = this.cast.briggs, D = this.dir, cor = this.rooms.corridor;
     await this.roamCorridorSetup();
     this.mode = 'cut'; this.ui.letterbox(true);
@@ -852,7 +1050,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ 5. the "friendly" welcome
-  private async scene3(): Promise<void> {
+  async scene3(): Promise<void> {
     const kid = this.kid, D = this.dir, br = this.cast.briggs, g = this.cast, mat = g.matron;
     const { rupert, hugo, minty, piers } = g;
     this.endFree();
@@ -913,8 +1111,8 @@ export class Game {
       void D.walk(minty, [[-0.45, 14.15]], 1.6);
       await D.wait(0.7);
       minty.setPose('grab'); audio.play('grab');
-      bag = kid.detachBag();
-      if (bag) { minty.hands[1].add(bag); bag.position.set(0, -0.22, 0.05); bag.rotation.set(0.3, 0, 0.2); }
+      bag = this.satchel;
+      minty.hands[1].add(bag); bag.position.set(0, -0.2, 0.06); bag.rotation.set(0.3, 0, 0.2); bag.visible = true;
       kid.setExpr('scared');
       await this.line(kid, this.kl('gasp'), 'scared', { look: minty, pose: 'reach' });
       minty.setPose('hold');
@@ -934,6 +1132,8 @@ export class Game {
       void D.walk(piers, [[0.25, 14.0]], 1.2, () => 0, Math.PI / 3);
       kid.setExpr('wince');
       D.cut(V(0.9, 1.3, 12.5), V(1.35, 1.2, 14.85), 44);
+      const gb = this.day.goodbye;
+      if (gb) await this.line(rupert, gb === 'hug' ? 'Saw you cuddling Mummy on the gravel. Sweet.' : gb === 'wave' ? 'Saw the little wave goodbye. Adorable.' : 'Saw you blank your own mother on the gravel. Cold. I almost like you.', gb === 'cool' ? 'smug' : 'sneer', { look: kid });
       await this.line(rupert, 'Let me explain how Ravenscourt works.', 'cold', { look: kid });
       piers.setPose('phone'); if (piers.phone) piers.phone.visible = true;
       audio.play('shutter');
@@ -976,9 +1176,9 @@ export class Game {
       kid.setExpr('nervous');
       D.cut(V(-1.2, 1.45, 12.2), V(0.8, 1.2, 17), 42);
       await this.line(rupert, 'Yes, Matron! Just welcoming the new one.', 'fake', { look: mat, auto: 2.2 });
-      if (bag) { minty.setPose('present'); }
+      // the bag goes behind Minty's back
+      if (bag) { minty.setPose('behind'); }
       await this.line(minty, 'We <i>love</i> them.', 'fake', { look: mat, auto: 1.6 });
-      if (bag) { bag.removeFromParent(); kid.attachBag(bag); bag = null; minty.setPose('idle'); }
       await D.task(() => mat.speed === 0);
       mat.faceTowards(kid.root.position.x, kid.root.position.z);
       D.cut(this.rel(mat, 0.4, 1.5, 1.4), this.headOf(mat), 38);
@@ -987,6 +1187,11 @@ export class Game {
       // they drift off towards the quad; Rupert has one more thing to say
       rupert.setPose('idle');
       for (const c of [rupert, hugo, minty, piers]) c.lean = 0;
+      // Minty dangles the bag on her way past
+      D.cut(V(-0.3, 1.45, 13.9), this.headOf(minty), 36);
+      minty.setPose('hold'); minty.setExpr('sneer');
+      await this.line(minty, 'Oh, this? Finders keepers. There\'s a <i>letter</i> in it. "To my brave little..." I\'ll read the rest later.', 'sneer', { look: kid });
+      kid.setExpr('angry');
       for (const [c, x] of [[hugo, -0.4], [minty, -1.0], [piers, 0.45]] as [Character, number][]) void D.walk(c, [[x, 18.5], [x, 33.4], [10, 33.4]], 1.4);
       D.cut(V(0.25, 1.35, 15.9), V(1.4, 1.2, 14.5), 40);
       rupert.setExpr('cold');
@@ -1006,11 +1211,13 @@ export class Game {
       await D.wait(0.8);
       await this.ui.fade(1, 1.2);
     });
-    if (bag) { (bag as THREE.Group).removeFromParent(); kid.attachBag(bag); }
+    // Minty has the bag now: it turns up again in the afternoon
+    this.satchel.removeFromParent();
+    void bag;
   }
 
   /** Press A as fast as you can to fill the bar before time runs out. Returns true if it filled. */
-  private mash(text: string, secs: number, onFrac: (f: number) => void): Promise<boolean> {
+  mash(text: string, secs: number, onFrac: (f: number) => void): Promise<boolean> {
     if (this.dir.fast) return Promise.resolve(false);
     this.mashing = true;
     let fill = 0, left = secs, last = this.input.mashes();
@@ -1025,13 +1232,15 @@ export class Game {
   }
 
   // ---------------------------------------------------------------------------------------------- end card
-  private showEnd(): void {
+  showEnd(): void {
     this.mode = 'end';
     this.ui.letterbox(false);
+    this.dui.showHud(false);
     this.music('calm');
+    this.paintReport();
     const items = [
-      { label: 'Play again', act: () => { this.ui.show('end', false); this.showSelect(); } },
-      { label: 'Title screen', act: () => this.showTitle() },
+      { label: 'Play again', act: () => { this.hideReport(); this.ui.show('end', false); this.showSelect(); } },
+      { label: 'Title screen', act: () => { this.hideReport(); this.showTitle(); } },
     ];
     if (ARCADE) items.push({ label: 'Back to arcade', act: goToArcade });
     this.ui.endMenu.set(items);
@@ -1045,13 +1254,38 @@ export class Game {
     audio.play('bell', 0.7);
   }
 
+  /** The end-of-day report, in the house's own hand. */
+  paintReport(): void {
+    const d = this.day, kidName = this.kid.spec.name;
+    const big = this.ui.end.querySelector('.big') as HTMLElement | null;
+    if (big) big.style.display = 'none';
+    const bagHow = { minty: 'Still with Minty', sneak: 'Sneaked it out of the Prefects\' room', trade: `Traded Mum's flapjacks to ${this.dayone.fixer.spec.name}`, photo: 'Got it back with a photo of Minty' }[d.bag];
+    const goodbye = { hug: 'Hugged Mum', wave: 'Waved', cool: 'Played it cool', '': '—' }[d.goodbye];
+    const latin = d.latin >= 0.8 ? 'Optime' : d.latin >= 0.5 ? 'Bene' : d.latin > 0 ? 'Pessime' : '—';
+    const table = d.table ? CLIQUES.find(c => c.id === d.table)!.table : '—';
+    const traps = [d.traps.bucket && 'bucket', d.traps.wire && 'tripwire', d.traps.stink && 'stink bomb'].filter(Boolean).join(', ') || 'none';
+    const rows: [string, string][] = [
+      ['Said goodbye', goodbye], ['Latin', latin], ['Sat with', table], ['Your bag', bagHow], ['Traps for the raid', traps],
+      ['Comebacks landed', String(d.wins)], ['Hugo', this.dayone.beatHugo ? 'Put on the floor' : 'Sat on you'], ['When Mr Briggs asked', this.dayone.verdict || '—'],
+      ['Detentions', String(d.detentions)], ['Conduct marks', `${d.conduct} / 5`], ['Staff goodwill', (d.goodwill > 0 ? '+' : '') + d.goodwill],
+      ...CLIQUES.map(c => [c.name, (d.rep[c.id] > 0 ? '+' : '') + d.rep[c.id]] as [string, string]),
+    ];
+    const tot = Object.values(d.rep).reduce((a, b) => a + b, 0);
+    const verdict = d.conduct >= 5 ? 'Scholarship under review. A rocky start, but a start.' : tot >= 6 ? 'Somehow, on day one, half the house already knows your name. Rupert is furious.' : tot >= 2 ? 'A few friends. A few enemies. That\'s boarding school.' : 'A hard first day. Tomorrow can only be better. Probably.';
+    this.dui.report.innerHTML = `<h2>END OF DAY ONE</h2><div class="sub">${kidName}'s first day at Ravenscourt · Raven House</div><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table><div class="verdict">${verdict}</div>`;
+    this.dui.report.append(this.ui.endMenu.root);
+    this.dui.report.classList.add('on');
+    this.ui.end.append(this.dui.report);
+  }
+  hideReport(): void { this.dui.report.classList.remove('on'); }
+
   // ---------------------------------------------------------------------------------------------- loop
   /** test hook: stop the clock and step it by hand (so slow test browsers can see exact moments) */
   hold = false;
   async advance(secs: number, fps = 30): Promise<void> { const n = Math.round(secs * fps); for (let i = 0; i < n; i++) { this.update(1 / fps, performance.now()); await new Promise(r => setTimeout(r, 0)); } this.draw(); }
   /** test hook: start the chapter at a later part */
   /** Image-based light: the sky for outdoors (puddles, glass, car paint and skin pick it up), a warm room for indoors. */
-  private makeEnvironments(): void {
+  makeEnvironments(): void {
     // the painted sky loads asynchronously: wait for it, or the captured light is black
     const skyTex = TEX.sky();
     const img = skyTex.image as HTMLImageElement | undefined;
@@ -1066,25 +1300,25 @@ export class Game {
     pm.dispose();
   }
 
-  async jump(part: 'door' | 'office' | 'corridor' | 'bully', kid = 0): Promise<void> {
+  async jump(part: Chapter, kid = 0): Promise<void> {
     this.ui.show('title', false);
     this.selIdx = kid; this.pickKid(kid, part);
   }
   /** test hook: run the game clock by hand (set hold first) */
   step(dt: number, n = 1): void { for (let i = 0; i < n; i++) { this.simT += dt * 1000; this.update(dt, this.simT); } this.draw(); }
-  private simT = 0;
-  private loop(now: number): void {
+  simT = 0;
+  loop(now: number): void {
     requestAnimationFrame(n => this.loop(n));
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (this.hold) return;
     this.update(dt, now);
     this.draw();
   }
-  private draw(): void {
+  draw(): void {
     this.ui.touch.classList.toggle('on', this.input.touchSeen && this.mode === 'free' && !this.paused);
     this.post.draw(this.scene, this.cam);
   }
-  private update(dt: number, now: number): void {
+  update(dt: number, now: number): void {
     this.input.poll(now);
     if (!this.paused) {
       this.t += dt;
@@ -1107,8 +1341,11 @@ export class Game {
       if (audio.carRunning && (!this.carCurve || this.key !== 'ext' || !this.car.root.visible)) audio.car(0, 0);
       // free roam
       if (this.mode === 'free' && this.player && this.area) {
-        this.player.update(dt, this.input, this.cam, this.area);
+        const blockers: { x: number; z: number; r: number }[] = [];
+        for (const c of this.actors) if (c !== this.kid && this.inScene(c) && c.root.visible !== false) blockers.push({ x: c.root.position.x, z: c.root.position.z, r: 0.5 });
+        this.player.update(dt, this.input, this.cam, this.area, blockers);
         this.freeTick?.(dt);
+        this.hotTick();
         if (this.freeCheck?.()) this.endFree();
       }
       for (const c of this.actors) if (this.inScene(c)) { c.update(dt); this.bodies.get(c)?.update(dt); }
