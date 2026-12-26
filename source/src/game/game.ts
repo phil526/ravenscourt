@@ -1425,7 +1425,7 @@ export class Game {
       if (audio.carRunning && (!this.carCurve || this.key !== 'ext' || !this.car.root.visible)) audio.car(0, 0);
       // background sound: the grounds by day, the halls indoors, nothing at night or on the menus
       const night = (this.day.minutes) >= 20 * 60;
-      audio.ambience(this.mode === 'title' || this.mode === 'select' || this.mode === 'cast' || night ? 'none' : this.key === 'ext' ? 'day' : 'hall');
+      audio.ambience(this.mode === 'title' || this.mode === 'select' || this.mode === 'cast' ? 'none' : night ? 'night' : this.key === 'ext' ? 'day' : 'hall');
       // free roam
       if (this.mode === 'free' && this.player && this.area) {
         const blockers: { x: number; z: number; r: number }[] = [];

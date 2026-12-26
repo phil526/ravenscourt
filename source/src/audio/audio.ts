@@ -17,7 +17,11 @@ const GAIN: Record<string, number> = {
   grab: 0.45, boot: 0.45, clockTick: 0.35, pop: 0.2, splash: 0.6, punch: 0.6, creak: 0.45, alarm: 0.45, miss: 0.35, scribble: 0.35,
 };
 /** recorded music: the track it replaces and its level */
-const MUSIC_FILES: Partial<Record<string, { file: string; gain: number }>> = { title: { file: 'music_title', gain: 1.4 } };
+// recorded pieces: the hymn from ElevenLabs, the rest made in ChatGPT (26 Dec); all loudness-matched in sound_prep.py
+const MUSIC_FILES: Partial<Record<string, { file: string; gain: number }>> = {
+  title: { file: 'music_title', gain: 1.4 }, wonder: { file: 'music_wonder', gain: 1.4 }, tour: { file: 'music_tour', gain: 1.4 },
+  office: { file: 'music_office', gain: 1.4 }, bully: { file: 'music_bully', gain: 1.4 }, calm: { file: 'music_calm', gain: 1.4 },
+};
 import { menuTick, menuChime, CHIME_LEVEL } from './chimes';
 
 export type Track = 'none' | 'title' | 'wonder' | 'tour' | 'office' | 'bully' | 'calm';
@@ -164,8 +168,8 @@ export class Audio {
     }
   }
 
-  /** A quiet bed of background sound under everything: the grounds by day, the old building's halls, or none. */
-  ambience(kind: 'none' | 'day' | 'hall'): void {
+  /** A quiet bed of background sound under everything: the grounds by day, the old building's halls, wind and owls at night, or none. */
+  ambience(kind: 'none' | 'day' | 'hall' | 'night'): void {
     if (kind === this.ambWant) return;
     this.ambWant = kind;
     const ctx = this.ctx; if (!ctx) return;
@@ -173,7 +177,7 @@ export class Audio {
     if (this.amb) { const a = this.amb; a.g.gain.cancelScheduledValues(now); a.g.gain.setValueAtTime(a.g.gain.value, now); a.g.gain.linearRampToValueAtTime(0, now + 1.5); setTimeout(() => { try { a.src.stop(); } catch { /* done */ } a.g.disconnect(); }, 2000); this.amb = null; }
     const buf = this.samples['amb_' + kind]; if (!buf) return;
     const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(kind === 'day' ? 0.14 : 0.1, now + 2);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(kind === 'day' ? 0.14 : kind === 'night' ? 0.07 : 0.1, now + 2);
     src.connect(g).connect(this.sfxBus); src.start(now, Math.random() * buf.duration);
     this.amb = { kind, src, g };
   }

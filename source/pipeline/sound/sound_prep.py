@@ -83,10 +83,22 @@ for surf in ('gravel', 'stone', 'wood'):
     print(surf, 'onsets', len(ons))
 
 # loops (made with ElevenLabs' loop setting): level only
-for n, kb in (('engine', 56), ('tyres', 56), ('amb_day', 64), ('amb_hall', 64)):
+for n, kb in (('engine', 56), ('tyres', 56), ('amb_day', 64), ('amb_hall', 64), ('amb_night', 64)):
     p = os.path.join(RAW, f'{n}_1.mp3')
     if not os.path.exists(p): continue
     a = load(p); a = level(a, -3); report.append((n, len(a) / SR, save(a, n, kb)))
+
+# ChatGPT pieces (26 Dec): match the hymn's loudness (RMS), soft-limit peaks; quiet cues sit a little lower
+REF = {}
+MUSIC_TRIM = {'music_calm': -2.0, 'music_office': -1.0}
+def match(a, n):
+    if 'rms' not in REF:
+        h = level(load(os.path.join(RAW, 'music_title.mp3'), 2), -1.5)
+        REF['rms'] = float(np.sqrt(np.mean(h ** 2)))
+    r = float(np.sqrt(np.mean(a ** 2)))
+    g = REF['rms'] / r * 10 ** (MUSIC_TRIM.get(n, 0) / 20)
+    y = a * g
+    return np.tanh(y / 0.89) * 0.89 if np.abs(y).max() > 0.89 else y
 
 # music: stereo; close the loop by folding the last 2.5 s over the start
 for p in sorted(os.listdir(RAW)):
@@ -98,7 +110,7 @@ for p in sorted(os.listdir(RAW)):
     t = np.linspace(0, 1, x)[:, None]
     body = a[x:-x].copy() if len(a) > 3 * x else a.copy()
     loop = np.concatenate([tail * np.cos(t * np.pi / 2) + head * np.sin(t * np.pi / 2), body])
-    loop = level(loop, -1.5)
+    loop = level(loop, -1.5) if n == 'music_title' else match(loop, n)
     report.append((n, len(loop) / SR, save(loop, n, 96, 2)))
 
 for n, d, sz in report: print(f'{n:16s} {d:6.2f}s {sz/1024:7.1f} KB')
