@@ -23,3 +23,10 @@ Run with Blender as a Python module (`bpy`, Blender 5.x) and Node 22 with `@gltf
 - The five remaining pieces (wonder, tour, office, bully, calm) and the night ambience were made with ChatGPT's sound generation.
 - `sound/sound_prep.py` loudness-matches each piece to the ElevenLabs hymn (RMS, soft-limited peaks; calm sits 2 dB and office 1 dB lower) and folds 2.5 s of each piece's end over its start to close the loop.
 - `src/audio/audio.ts` MUSIC_FILES lists every recorded piece; `ambience('night')` plays from 20:00.
+
+## 0.9.3 (26 Dec 2026): upright posture, new walk, run and sprint
+
+- Four new Muse Video 2.0 reference takes (Higgsfield, 34 credits): a side-on walk, a jog building to a run and a sprint, an upright standing idle, and getting out of the car and shutting the door. Pose captures are `mocap/{walk2,sprint2,stand2,door2}.json.gz` (`extract.py`).
+- `mocap/bake.py` now takes walk, run, sprint (new, 15 clips) and idle from those takes. Side-on video can't see depth, so `square_up()` removes the guessed sideways tilt of the trunk (7 degrees on the walk), `flatten_trunk()` keeps hips, shoulders and head square over the mid-hip and levels the far ear and eye. The idle is stood straight from the ankles.
+- Re-baking a game model: `tools/decode.mjs` the shipped GLB, strip its animations (gltf-transform), `bake.py -- in.glb out.glb`, `tools/graft.mjs shipped.glb out.glb grafted.glb`, `tools/pack.mjs`. Done for all three kids and all four parents.
+- `src/render/skinned.ts` `straighten()` turns the lower spine every frame so the head sits over the hips: no sideways lean, a forward lean that grows with speed. Sitting and fight moves are left alone; reaching poses keep their forward lean.

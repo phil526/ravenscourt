@@ -18,6 +18,7 @@ export class Player {
   /** Put the camera straight behind the pupil. */
   behind(): void { this.yaw = this.c.root.rotation.y + Math.PI; }
 
+  private runFor = 0;
   update(dt: number, input: Input, cam: THREE.PerspectiveCamera, area: Area, blockers: { x: number; z: number; r: number }[] = []): void {
     const lk = input.lookDelta(dt);
     if (lk.x || lk.y) this.lastLook = 0; else this.lastLook += dt;
@@ -29,9 +30,13 @@ export class Player {
     const mag = Math.hypot(dx, dz);
     const pos = this.c.root.position;
     let speed = 0;
+    if (mag <= 0.08) this.runFor = 0;
     if (mag > 0.08) {
       dx /= mag; dz /= mag;
-      speed = Math.min(1, mag) * (input.run ? 3.3 : 1.75);
+      // hold run: a jog at once, and after about a second of running flat out it opens up into a sprint
+      this.runFor = input.run && mag > 0.7 ? this.runFor + dt : 0;
+      const sprint = Math.min(1, Math.max(0, (this.runFor - 0.9) / 0.7));
+      speed = Math.min(1, mag) * (input.run ? 3.3 + 1.9 * sprint : 1.75);
       const step = speed * dt;
       const tryMove = (nx: number, nz: number) => {
         if (!inRects(area.walk, nx, nz, 0.22)) return false;

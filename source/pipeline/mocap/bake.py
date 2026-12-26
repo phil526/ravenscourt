@@ -319,16 +319,63 @@ def fix_signs(act):
         for fc in fcs: fc.update()
 
 
-# walk / run: averaged cycles from the side-on tracking shot
-W = lm('walkrun', 1.0)
-Wb = M.to_body(W, 0, len(W))
-STAND = float(np.median(hip_height(Wb[0:40])))
-walkQ = flatten_legs(cycle(Wb, [95, 122, 148, 174, 199, 226], 52))
-runQ = flatten_legs(cycle(Wb, [239, 252, 264, 276, 288, 300, 312, 324, 336, 349, 361, 373], 24))
+# walk / run / sprint: averaged cycles from the second round of Muse takes (26 Dec): a side-on tracking walk, and a
+# jog that builds into a run and then a flat-out sprint. Side-on video can't see depth, so MediaPipe guesses the
+# sideways tilt of the body (it read about 7 degrees on the walk): square_up() takes that off, keeping the forward lean.
+def square_up(Q, keep_fwd=True):
+    """Remove the sideways tilt of the trunk: turn every frame about the forward (X) axis through the mid-hip so the
+    average hip-to-shoulder line has no sideways part. With keep_fwd False the forward lean goes too (standing)."""
+    Q = Q.copy()
+    hp = (Q[:, M.LHIP] + Q[:, M.RHIP]) / 2; an = (Q[:, M.LAN] + Q[:, M.RAN]) / 2
+    sh = (Q[:, M.LSH] + Q[:, M.RSH]) / 2
+    base = hp if keep_fwd else an
+    v = (sh - base).mean(0)
+    a = np.arctan2(v[1], v[2])
+    c, s_ = np.cos(-a), np.sin(-a)
+    Rx = np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]])
+    ry = np.eye(3)
+    if not keep_fwd:
+        th = np.arctan2(v[0], np.hypot(v[1], v[2]))
+        c2, s2 = np.cos(th), np.sin(th)
+        ry = np.array([[c2, 0, -s2], [0, 1, 0], [s2, 0, c2]])
+    R = ry @ Rx
+    for i in range(len(Q)): Q[i] = (Q[i] - base[i]) @ R.T + base[i]
+    print('square_up: took off %.1f deg sideways%s' % (np.degrees(a), '' if keep_fwd else ', %.1f deg forward' % np.degrees(th)))
+    return Q
+
+
+def flatten_trunk(Q):
+    """Side-on video again: the sideways place of the shoulders and head is depth to the camera, so it wobbles from
+    frame to frame (the head rolled and the chest swayed in the front view). Keep the hips and shoulders square and
+    centred over the mid-hip, and the head at its average place over them."""
+    Q = Q.copy()
+    hy = (Q[:, M.LHIP, 1] + Q[:, M.RHIP, 1]) / 2
+    shy = (Q[:, M.LSH, 1] + Q[:, M.RSH, 1]) / 2
+    head = list(range(0, 11))
+    off = {i: float((Q[:, i, 1] - shy).mean()) for i in head}
+    for L, R in ((M.LHIP, M.RHIP), (M.LSH, M.RSH)):
+        half = float((Q[:, L, 1] - Q[:, R, 1]).mean()) / 2
+        Q[:, L, 1] = hy + half; Q[:, R, 1] = hy - half
+    for i in head: Q[:, i, 1] = hy + off[i]
+    # the far ear and eye are hidden from a side-on camera, so their height is a guess that rolls the head: level them
+    for a, b in ((7, 8), (1, 4), (2, 5), (3, 6), (9, 10)):
+        m = (Q[:, a, 2] + Q[:, b, 2]) / 2; Q[:, a, 2] = m; Q[:, b, 2] = m
+    return Q
+
+
+W2 = lm('walk2', 1.0)
+W2b = M.to_body(W2, 0, len(W2))
+STAND = float(np.median(hip_height(W2b)))
+walkQ = flatten_legs(flatten_trunk(square_up(cycle(W2b, [18, 50, 83, 115, 148, 180], 64))))
+R2 = lm('sprint2', 1.0)
+R2b = M.to_body(R2, 0, len(R2))
+runQ = flatten_legs(flatten_trunk(square_up(cycle(R2b, [72, 86, 101, 115, 129, 143], 28))))
+sprintQ = flatten_legs(flatten_trunk(square_up(cycle(R2b, [169, 183, 196, 210, 224], 26))))
 clips = []
-clips.append(('walk', walkQ, 48, True, None, STAND))
-clips.append(('run', runQ, 48 * 1.0, True, None, STAND))
-# a 12-frame run cycle at 24 fps = 0.51 s: 24 samples at 48 fps keeps that length
+# a 32.5-frame walk cycle at 24 fps = 1.35 s; 64 samples at 47.3 fps keeps that length
+clips.append(('walk', walkQ, 64 / (32.5 / 24), True, None, STAND))
+clips.append(('run', runQ, 28 / (14.2 / 24), True, None, STAND))
+clips.append(('sprint', sprintQ, 26 / (13.75 / 24), True, None, STAND))
 
 F = lm('fight', 0.9)
 FS = lambda a, b: M.to_body(F, int(a * 24), int(b * 24))
@@ -356,7 +403,9 @@ def upright(Q):
 S = lm('sneak', 1.1)
 SS = lambda a, b: M.to_body(S, int(a * 24), int(b * 24))
 SNEAK_STAND = float(np.median(hip_height(SS(0, 1))))
-clips.append(('idle', loopfade(upright(SS(0.5, 4.6)), 16), 24, True, None, SNEAK_STAND))
+ST = lm('stand2', 1.4)
+STb = M.to_body(ST, 0, len(ST))
+clips.append(('idle', loopfade(square_up(STb[6:138], keep_fwd=False), 20), 24, True, None, float(np.median(hip_height(STb)))))
 Sb = M.to_body(S, 150, 260)
 sneakQ = cycle(Sb, [177 - 150, 222 - 150], 90)
 clips.append(('sneak', sneakQ, 48, True, None, SNEAK_STAND))

@@ -347,11 +347,13 @@ export class Game {
       let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
       const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
       inp.touchX = x; inp.touchY = -y;
+      // drag well past the ring to run (and keep it there to sprint), like pushing a stick hard with run held
+      inp.touchRun = l > 1.35;
       ui.knob.style.transform = `translate(${x * 60}%, ${y * 60}%)`;
     };
     ui.stick.addEventListener('pointerdown', e => { id = e.pointerId; ui.stick.setPointerCapture(id); moveStick(e); e.stopPropagation(); });
     ui.stick.addEventListener('pointermove', e => { if (e.pointerId === id) moveStick(e); });
-    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; inp.touchX = inp.touchY = 0; ui.knob.style.transform = ''; };
+    const end = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; inp.touchX = inp.touchY = 0; inp.touchRun = false; ui.knob.style.transform = ''; };
     ui.stick.addEventListener('pointerup', end); ui.stick.addEventListener('pointercancel', end);
     ui.abtn.addEventListener('pointerdown', e => { e.stopPropagation(); inp.pressAct(); });
     ui.pbtn.addEventListener('pointerdown', e => { e.stopPropagation(); this.togglePause(); });
@@ -845,11 +847,25 @@ export class Game {
         kid.sitting = 1 - k; kid.lean = 0.42 * (1 - k) + 0.12 * Math.sin(k * Math.PI);
       });
       kid.sitting = 0; kid.lean = 0;
-      // 4. a step away from the car, turning towards the school
+      // 4. the open door is in the way (it swings out ahead of the gap): step back clear of it, round its end,
+      // turn to it and push it shut, then set off past it towards the school
       D.handheld = 0.6;
-      await D.walk(kid, [[-1.95, 14.2]], 1.2, (x, z) => ext.groundY(x, z), Math.PI);
+      const gy = (x: number, z: number) => ext.groundY(x, z);
+      const lp = (x: number, z: number): [number, number] => { const v = local(new THREE.Vector3(x, 0, z)); return [v.x, v.z]; };
+      await D.walk(kid, [lp(-1.6, -0.98), lp(-2.08, -0.9)], 0.9, gy);
+      const tip = local(new THREE.Vector3(-1.62, 0, -0.62)); // a hand's reach along the door from its end
+      const h0 = kid.heading, h1 = Math.atan2(tip.x - kid.root.position.x, tip.z - kid.root.position.z);
+      const dh = Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0));
+      await anim(0.45, k => { kid.heading = h0 + dh * k; kid.root.rotation.y = kid.heading; });
+      kid.setPose('push');
+      await D.wait(0.25);
+      { const d0 = car.rearDoor.rotation.y; let t = 0;
+        await D.task(dt => { t = Math.min(0.5, t + (D.fast ? 0.5 : dt)); const k = t / 0.5; car.rearDoor.rotation.y = d0 * (1 - k * k); return t >= 0.5; }); }
+      car.rearDoor.rotation.y = 0;
       audio.play('carDoor', 0.8);
-      this.car.rearDoor.rotation.y = 0;
+      await D.wait(0.3);
+      kid.setPose('none');
+      await D.walk(kid, [lp(-2.1, 0.4), [-1.95, 14.2]], 1.2, gy, Math.PI);
       // ...and looks up
       const tower = ext.spots.towerTop;
       kid.lookTarget = tower.clone(); kid.setExpr('surprised');
