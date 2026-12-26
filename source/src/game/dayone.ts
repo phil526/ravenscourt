@@ -29,7 +29,7 @@ export class DayOne {
   private say(c: Character | null, text: string, expr?: Expr, o: Parameters<Game['line']>[3] = {}) { return this.g.line(c, text, expr, o); }
   private choose(label: string, opts: string[]): Promise<number> { return this.g.alive() ? this.D.choose(label, opts) : Promise.resolve(0); }
   private sit(c: Character, key: Parameters<Game['put']>[1], x: number, z: number, heading: number, h = 0.48): void {
-    this.g.put(c, key, x, z, heading); c.sitting = 1; c.sitH = h; c.update(1);
+    this.g.put(c, key, x, z, heading); c.sitting = 1; c.sitH = h / c.root.scale.y; c.update(1);
   }
   private n(c: Character): string { return c.spec.name; }
 
@@ -266,9 +266,10 @@ export class DayOne {
     seats.forEach(([x, z, f], i) => { const e = g.extra(i); this.sit(e, 'hall', x, z, f * Math.PI / 2, 0.5); e.setExpr(['happy', 'grin', 'neutral'][i % 3] as Expr); e.setPose('idle'); });
     this.sit(this.spare, 'hall', -3.55, 10.0, -Math.PI / 2, 0.5); this.spare.setExpr('kind');
     g.put(kid, 'hall', 0, 2.2, 0); kid.setPose('hold'); kid.setExpr('nervous');
+    D.cut(V(-2.6, 2.6, 7.5), V(0.5, 1.2, 26), 48);    // before the fade-in, so the first frame is already inside the hall
     g.music('tour');
     await g.cutscene(async () => {
-      D.cut(V(-3, 4.5, 1.6), V(0, 1.0, 20), 48);
+      D.cut(V(-2.6, 2.6, 7.5), V(0.5, 1.2, 26), 48);
       void g.ui.fade(0, 0.6);
       g.ui.place('The Great Hall', 'Lunch', 3);
       await D.wait(1.2);
@@ -316,13 +317,14 @@ export class DayOne {
       await this.say(minty, 'Oh, hi! Read your mum\'s letter. "Dear sweetheart, remember who you are." So moving. I cried. Laughing.', 'sneer', { look: kid });
       kid.setExpr('angry');
       await this.say(minty, 'Want it back? Come and get it. Oh wait, you can\'t. Ta-ta!', 'fake', { look: kid });
-      void D.walk(minty, [[mx, 36], [6, 36]], 1.5);
+      // off back down the aisle and out of the hall (not over the high table)
+      void D.walk(minty, [[mx, Math.max(3, kp.z - 2.5)], [mx, 2.2], [0, 0.9]], 1.5).then(() => g.hide(minty));
       D.cut(V(kp.x + (s.seat[2] > 0 ? 1.55 : -1.55), 1.25, kp.z - 0.6), g.headOf(kid), 34);
       await this.say(kid, 'Right. That\'s it. I\'m getting that bag back.', 'determined');
       audio.play('bell', 0.7);
       await g.ui.fade(1, 0.6);
     });
-    g.satchel.removeFromParent();
+    g.satchel.removeFromParent(); g.dropStrap(); g.satchel.scale.setScalar(1);
     for (const c of [kid, this.spare, rupert, minty, hugo, piers, ...g.extras]) c.sitting = 0;
     kid.setPose('idle');
   }
@@ -444,8 +446,8 @@ export class DayOne {
     };
     const haveBag = () => day.bag !== 'minty';
     const takeBag = (how: 'sneak' | 'trade' | 'photo') => {
-      day.bag = how; g.satchel.removeFromParent();
-      kid.hands[1].add(g.satchel); g.satchel.position.set(0, -0.2, 0.06); g.satchel.rotation.set(0.3, 0, 0.2); g.satchel.visible = true;
+      day.bag = how; g.satchel.removeFromParent(); g.dropStrap(); g.satchel.scale.setScalar(1);
+      g.wearBag(kid);
       g.dui.toast('Got it', 'Your bag. Mum\'s letter is still inside.', '', 4); audio.play('chime');
       g.chat('Anonymous', how === 'sneak' ? 'someone just walked out of the prefects\' room with the new kid\'s bag. under RUPERT\'S NOSE 😭' : how === 'photo' ? 'Minty gave the bag back??? what happened' : 'bag mysteriously returned. ' + this.n(fx) + ' strikes again 🕵️');
       if (how === 'sneak') { g.rep('rugby', 1, 'that took nerve'); g.rep('toffs', -1); }
@@ -617,7 +619,7 @@ export class DayOne {
     await g.free('Get your bag back from Minty', { walk: cor.walk, groundY: () => 0, camBox: corBox }, () => false, undefined, tick);
     for (const o of [bucket, rope, trapGroup]) o.removeFromParent();
     rupert.twist = 0; rupert.sitting = 0; minty.sitting = 0; fx.sitting = 0;
-    g.satchel.removeFromParent();
+    g.satchel.removeFromParent(); g.dropStrap(); g.satchel.scale.setScalar(1);
     void bagHome;
   }
 
@@ -822,7 +824,7 @@ export class DayOne {
       await g.ui.fade(1, 1.4);
     });
     room.setNight?.(false); room.scene.userData.torch = 0; room.scene.userData.door = 0;
-    g.satchel.removeFromParent();
+    g.satchel.removeFromParent(); g.dropStrap(); g.satchel.scale.setScalar(1);
     for (const c of [kid, fx, hugo]) c.sitting = 0;
   }
   private allyless = false;
@@ -875,7 +877,7 @@ export class DayOne {
     let round = 0;
     const screen = (c: Character) => { const p = c.head.getWorldPosition(new THREE.Vector3()).project(g.cam); return [(p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]; };
     while (youHP > 0 && foeHP > 0 && g.alive() && !D.fast) {
-      foe.setPose('cross'); foe.lean = 0.05; kid.setPose('defend'); kid.lean = 0;
+      foe.setPose('cross'); foe.lean = 0.05; kid.setPose('defend'); kid.lean = 0; kid.move = 'guard';
       await D.wait(0.5 + Math.random() * 0.7);
       // the wind-up
       foe.setPose('grab'); foe.lean = -0.12; foe.setExpr('angry');
@@ -892,14 +894,14 @@ export class DayOne {
       g.dui.fightRing(false);
       if (result === 'hit') {
         // sidestep and shove
-        kid.setPose('push'); audio.play('punch'); g.input.rumble(0.7, 0.6, 180);
+        kid.setPose('push'); kid.playOnce((['jab', 'cross', 'hook', 'uppercut'] as const)[round % 4]); audio.play('punch'); g.input.rumble(0.7, 0.6, 180);
         const [sx, sy] = screen(foe); g.dui.star(sx, sy);
         foe.setPose('defend'); foe.setExpr('wince'); foe.lean = -0.3;
         await D.walk(foe, [[foe.root.position.x, foe.root.position.z - 0.35]], 3, () => 0, 0);
         foeHP--;
       } else {
         foe.setPose('shove'); foe.lean = 0.25; audio.play('thud'); g.input.rumble(0.9, 0.7, 260);
-        kid.setPose('defend'); kid.setExpr('wince'); kid.lean = -0.3;
+        kid.setPose('defend'); kid.playOnce('hit'); kid.setExpr('wince'); kid.lean = -0.3;
         const old = D.handheld; D.handheld = 3; setTimeout(() => { D.handheld = old; }, 220);
         g.dui.toast('', result === 'early' ? 'Too early!' : 'Too slow!', 'rep', 1.2);
         await D.walk(kid, [[kid.root.position.x, Math.min(7.6, kid.root.position.z + 0.3)]], 3, () => 0, Math.PI);
@@ -911,7 +913,7 @@ export class DayOne {
       g.dui.hearts(true, youHP, maxYou, foeHP, maxFoe, 'Hugo');
       round++;
     }
-    g.mashing = false;
+    g.mashing = false; kid.move = null; kid.setPose('idle');
     g.ui.objective(null);
     await D.wait(0.5);
     g.dui.hearts(false);

@@ -166,12 +166,20 @@ export function buildHall(): Room {
   B.box('darkwood', 0, 0.2, L - 3.5, W, 0.4, 7);
   B.box('darkwood', 0, 1.18, L - 3.2, 9, 0.12, 1.2);
   B.box('cloth', 0, 1.11, L - 3.2, 9.1, 0.04, 1.3);
+  // the cloth hangs to the dais at the front and the ends; trestle legs behind it
+  B.box('cloth', 0, 0.76, L - 3.2 - 0.66, 9.1, 0.7, 0.03);
+  for (const s of [-1, 1]) B.box('cloth', s * 4.56, 0.76, L - 3.2, 0.03, 0.7, 1.3);
+  for (const x of [-4.1, -1.4, 1.4, 4.1]) for (const dz of [-0.45, 0.45]) B.box('darkwood', x, 0.77, L - 3.2 + dz, 0.12, 0.74, 0.12);
   for (let x = -3.6; x <= 3.6; x += 1.2) { B.box('leather', x, 0.9, L - 1.9, 0.6, 0.12, 0.6); B.box('leather', x, 1.5, L - 1.6, 0.6, 1.2, 0.12); }
   // four long house tables with benches
   for (const x of [-4.4, -1.5, 1.5, 4.4]) {
     B.box('darkwood', x, 0.78, 19, 1.1, 0.1, 26);
     for (let z = 7; z <= 31; z += 4) B.box('darkwood', x, 0.38, z, 0.12, 0.76, 0.12);
-    for (const s of [-1, 1]) { B.box('darkwood', x + s * 0.85, 0.46, 19, 0.38, 0.08, 26); }
+    for (const s of [-1, 1]) {
+      B.box('darkwood', x + s * 0.85, 0.46, 19, 0.38, 0.08, 26);
+      for (let z = 7; z <= 31; z += 4) B.box('darkwood', x + s * 0.85, 0.21, z, 0.3, 0.42, 0.1);   // bench trestles
+      B.box('darkwood', x + s * 0.85, 0.1, 19, 0.06, 0.06, 24);                                      // stretcher
+    }
     for (let z = 7; z <= 31; z += 2.2) { B.put('brass', new THREE.CylinderGeometry(0.05, 0.04, 0.3, 8), x, 0.98, z); B.put('candle', new THREE.SphereGeometry(0.03, 6, 5), x, 1.16, z); }
   }
   // banners of the four houses

@@ -44,10 +44,23 @@ export class SkinnedBody {
   private rigHipY: number;
   private nowQ = {} as Record<Key, THREE.Quaternion>;
   private invC = new THREE.Quaternion();
+  private seatLift = 0;
   private readonly hipRatio: number;
   private headOffset = new THREE.Vector3();
+  // motion-capture clips (Blender bakes of the Muse reference videos), layered over the rig
+  private model: THREE.Object3D;
+  private mixer: THREE.AnimationMixer | null = null;
+  private acts: Record<string, THREE.AnimationAction> = {};
+  private native: Record<string, number> = {};   // ground speed each locomotion clip was captured at (m/s)
+  private clipQ = {} as Record<Key, THREE.Quaternion>;
+  private clipHip = new THREE.Vector3();
+  private w = { loco: 0, move: 0, once: 0 };
+  private moveName: string | null = null;
+  private onceName: string | null = null; private onceN = 0; private onceT = 0;
+  private locoMix = { idle: 1, walk: 0, run: 0 };
 
   constructor(readonly char: Character, model: THREE.Object3D, opt: SkinnedOptions = {}) {
+    this.model = model;
     // find the bones by name, whatever prefix the exporter used ("mixamorig:Hips", "Hips"...)
     const all: THREE.Bone[] = [];
     model.traverse(o => { if ((o as THREE.Bone).isBone) all.push(o as THREE.Bone); if ((o as THREE.SkinnedMesh).isSkinnedMesh) this.meshes.push(o as THREE.SkinnedMesh); });
@@ -93,6 +106,9 @@ export class SkinnedBody {
     this.posC(this.bones.hips, this.restHips);
     this.rigHipY = char.hipY;
     this.hipRatio = this.restHips.y / this.rigHipY;
+    // seated, the model rests on the backs of its thighs: how far its hip joints are below the hips bone
+    const lu = this.posC(this.bones.lUp, new THREE.Vector3()), ru = this.posC(this.bones.rUp, new THREE.Vector3());
+    this.seatLift = this.restHips.y - (lu.y + ru.y) / 2 + this.restHips.y * 0.11;
     // where the face is, relative to the head bone (for the face overlay)
     this.headOffset.set(0, 0, 0);
 
@@ -110,11 +126,16 @@ export class SkinnedBody {
   private faceNow = { frown: 0, raise: 0, smile: 0 };
 
   private faceRig(yaw: number): void {
-    const m = this.meshes[0]; if (!m) return;
+    // Blender-built people come in pieces (head, clothes, glasses): find the nose on the head piece, measure the whole body
+    const matName = (x: THREE.SkinnedMesh) => (Array.isArray(x.material) ? x.material[0] : x.material).name;
+    const m = this.meshes.find(x => matName(x) === 'head_m') ?? this.meshes[0]; if (!m) return;
     const pos = m.geometry.attributes.position as THREE.BufferAttribute;
     const fx = Math.sin(-yaw), fz = Math.cos(-yaw);        // the face's forward axis in the mesh's own space
     let minY = Infinity, maxY = -Infinity;
-    for (let i = 0; i < pos.count; i++) { const y = pos.getY(i); if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    for (const mm of this.meshes) {
+      const pp = mm.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pp.count; i++) { const y = pp.getY(i); if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    }
     const H = maxY - minY, u = H / 2;
     let best = -Infinity, nose = -1;
     for (let i = 0; i < pos.count; i++) {
@@ -191,16 +212,109 @@ export class SkinnedBody {
   private posC(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { o.getWorldPosition(out); return this.container.worldToLocal(out); }
   private rigQ(o: THREE.Object3D, out: THREE.Quaternion, inv: THREE.Quaternion): THREE.Quaternion { o.getWorldQuaternion(out); return out.premultiply(inv); }
 
+  // ------------------------------------------------------------------------------------------------ clips
+  /** Give this body its motion-capture clips. Walk, run and idle then drive the legs (and the arms when the rig isn't
+   *  acting a pose); Character.move / playOnce play the fight moves over the whole body. */
+  attachClips(clips: THREE.AnimationClip[]): void {
+    if (!clips.length) return;
+    const mixer = new THREE.AnimationMixer(this.model);
+    for (const c of clips) {
+      const a = mixer.clipAction(c);
+      if (!['idle', 'walk', 'run', 'sneak', 'guard', 'block'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      a.enabled = true; a.setEffectiveWeight(0); a.play();
+      this.acts[c.name] = a;
+    }
+    this.mixer = mixer;
+    for (const k of ORDER) this.clipQ[k] = new THREE.Quaternion();
+    // how fast each gait was going: the planted foot slides back over the stance by as far as the body moves. The
+    // fractions are tuned in the game so the planted foot holds still (measured, not textbook stance times)
+    const stance: Record<string, number> = { walk: 0.48, run: 0.31, sneak: 0.5 };
+    for (const name of Object.keys(stance)) {
+      const a = this.acts[name]; if (!a) continue;
+      for (const o of Object.values(this.acts)) o.setEffectiveWeight(0);
+      a.setEffectiveWeight(1);
+      const dur = a.getClip().duration; let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < 32; i++) {
+        mixer.setTime((i / 32) * dur);
+        this.model.updateMatrixWorld(true);
+        const z = this.posC(this.bones.lFoot, v1).z;
+        lo = Math.min(lo, z); hi = Math.max(hi, z);
+      }
+      this.native[name] = (hi - lo) / (stance[name] * dur);
+      a.setEffectiveWeight(0);
+    }
+    mixer.setTime(0);
+  }
+  get hasClips(): boolean { return !!this.mixer; }
+
+  /** Run the clips and keep their pose (local bone rotations and the hips' offset) for update() to blend in. */
+  private runClips(dt: number): void {
+    const c = this.char, A = this.acts, w = this.w, mixer = this.mixer!;
+    const ease = (cur: number, want: number, rate: number) => cur + (want - cur) * Math.min(1, dt * rate);
+    // a one-off move
+    if (c.once && c.once.n !== this.onceN && A[c.once.name]) {
+      this.onceN = c.once.n; this.onceName = c.once.name; this.onceT = 0;
+      A[this.onceName].reset().play();
+    }
+    let onceWant = 0;
+    if (this.onceName) {
+      const d = A[this.onceName].getClip().duration;
+      this.onceT += dt;
+      onceWant = this.onceT < d - 0.18 ? 1 : 0;
+      if (this.onceT > d + 0.3) this.onceName = null;
+    }
+    w.once = ease(w.once, onceWant, onceWant ? 18 : 6);
+    // a held move
+    const mv = c.move && A[c.move] ? c.move : null;
+    if (mv && mv !== this.moveName) { if (this.moveName) A[this.moveName].setEffectiveWeight(0); A[mv].reset().play(); }
+    if (mv) this.moveName = mv;
+    w.move = ease(w.move, mv ? 1 : 0, 7);
+    if (!mv && w.move < 0.01) this.moveName = null;
+    // walking, running, standing: off when sitting or on steps (the rig's foot planting handles stairs)
+    const sp = c.speed, sit = c.sitNow;
+    w.loco = ease(w.loco, (1 - sit) * (1 - Math.min(1, Math.abs(c.climbing) * 5)), 8);
+    const L = this.locoMix;
+    const walkT = Math.min(1, Math.max(0, (sp - 0.12) / 0.6)), runT = Math.min(1, Math.max(0, (sp - 2.2) / 0.9));
+    L.idle = ease(L.idle, 1 - walkT, 10); L.run = ease(L.run, walkT * runT, 10); L.walk = Math.max(0, 1 - L.idle - L.run);
+    // the gaits keep their feet planted: play them at the speed the body is really moving
+    if (A.walk && this.native.walk) A.walk.timeScale = Math.max(0.35, sp / (this.native.walk * c.root.scale.y * this.scaleK()));
+    if (A.run && this.native.run) A.run.timeScale = Math.max(0.5, sp / (this.native.run * c.root.scale.y * this.scaleK()));
+    // the walk and run share a phase so they cross-fade foot for foot
+    if (A.walk && A.run) {
+      const lead = L.run > L.walk ? A.run : A.walk, follow = lead === A.run ? A.walk : A.run;
+      follow.time = (lead.time / lead.getClip().duration) * follow.getClip().duration;
+    }
+    const top = Math.max(w.once, 0), mid = (1 - top) * w.move, base = (1 - top) * (1 - w.move);
+    for (const [n, a] of Object.entries(A)) {
+      let k = 0;
+      if (n === this.onceName) k = top;
+      else if (n === this.moveName) k = mid;
+      else if (n === 'idle') k = base * L.idle;
+      else if (n === 'walk') k = base * L.walk;
+      else if (n === 'run') k = base * L.run;
+      a.setEffectiveWeight(k);
+    }
+    mixer.update(dt);
+    for (const k of ORDER) this.clipQ[k].copy(this.bones[k].quaternion);
+    this.clipHip.copy(this.bones.hips.position);
+  }
+  /** model units per container unit (the model was scaled to the rig's height) */
+  private scaleK(): number { return 1; }
+
   /** Copy the rig's pose. Call after Character.update(). */
   update(dt = 1 / 60): void {
     const c = this.char;
     this.updateFace(dt);
+    if (this.mixer) this.runClips(dt);
     c.root.updateMatrixWorld(true);
     const inv = this.invCq().clone();
     // hips: height and sway scaled to the model's legs
     this.posC(c.hips, v1);
     const hb = this.bones.hips;
     v2.set(v1.x * this.hipRatio, this.restHips.y + (v1.y - this.rigHipY) * this.hipRatio, v1.z * this.hipRatio);
+    // sitting: put the backs of the model's thighs on the seat the rig sits on, whatever its leg length
+    const sit = c.sitNow;
+    if (sit > 0.001) v2.y += ((v1.y - 0.02 + this.seatLift) - v2.y) * sit;
     // the bone's position is in its parent's space
     hb.parent!.updateMatrixWorld(true);
     const pw = v2.clone(); this.container.localToWorld(pw); hb.parent!.worldToLocal(pw); hb.position.copy(pw);
@@ -254,5 +368,21 @@ export class SkinnedBody {
       q1.copy(parentQ(b)).invert();
       b.quaternion.multiplyQuaternions(q1, N[k]);
     }
+    if (this.mixer) this.blendClips();
+  }
+
+  /** Lay the clip pose over the rig's. Legs and hips take the gait; arms too unless the rig is acting a pose; the neck
+   *  and head stay mostly with the rig so looking at people still works. Fight moves take the whole body. */
+  private blendClips(): void {
+    const c = this.char, w = this.w;
+    const full = Math.max(w.once, w.move), loco = w.loco * (1 - full);
+    const legs = full + loco, arms = full + loco * (1 - c.poseWeight), spine = full * 0.9 + loco * 0.55, head = full * 0.5 + loco * 0.15;
+    for (const k of ORDER) {
+      const g = k === 'neck' || k === 'head' ? head : k.startsWith('spine') ? spine
+        : k === 'hips' || k.endsWith('Up') || k.endsWith('Leg') || k.endsWith('Foot') ? legs : arms;
+      if (g > 0.001) this.bones[k].quaternion.slerp(this.clipQ[k], Math.min(1, g));
+    }
+    // the hips' height and sway; sitting is left to the rig
+    if (legs > 0.001) this.bones.hips.position.lerp(this.clipHip, Math.min(1, legs) * (1 - c.sitNow));
   }
 }
