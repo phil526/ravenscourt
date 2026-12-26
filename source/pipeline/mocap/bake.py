@@ -100,8 +100,12 @@ for side, S in (('L', 'Left'), ('R', 'Right')):
     up_a = head(S + 'ForeArm') - head(S + 'Arm'); fo_a = head(S + 'Hand') - head(S + 'ForeArm')
     hA = up_a.cross(FWD).normalized()  # as if the forearm bent forwards
     R[side + 'arm'] = frame(up_a, hA); R[side + 'fore'] = frame(fo_a, hA)
-    hd = head(S + 'HandMiddle1') - head(S + 'Hand')
-    R[side + 'hand'] = frame(hd, head(S + 'HandIndex1') - head(S + 'HandPinky1'))
+    if S + 'HandMiddle1' in B:
+        hd = head(S + 'HandMiddle1') - head(S + 'Hand')
+        R[side + 'hand'] = frame(hd, head(S + 'HandIndex1') - head(S + 'HandPinky1'))
+    else:  # no finger bones (Higgsfield auto-rig): the hand bone's own line, palm facing the body
+        hd = B[S + 'Hand'].tail_local - head(S + 'Hand')
+        R[side + 'hand'] = frame(hd, FWD if side == 'L' else -FWD)
     th = head(S + 'Leg') - head(S + 'UpLeg'); sh = head(S + 'Foot') - head(S + 'Leg')
     hL = th.cross(-FWD).normalized()  # as if the shin bent backwards
     R[side + 'thigh'] = frame(th, hL); R[side + 'shin'] = frame(sh, hL)
@@ -336,15 +340,28 @@ for nm, a, b in (('jab', 3.75, 5.0), ('cross', 5.75, 7.0), ('hook', 8.0, 9.25), 
     Q = FS(a, b)
     clips.append((nm, Q, 24, False, plant_root(Q), FIGHT_STAND))
 
+def upright(Q):
+    """Stand a standing clip up straight: the capture leans forward from the ankles (the actor was about to sneak).
+    Turn every frame about the mid-ankle so the average ankle-to-shoulder line is vertical."""
+    Q = Q.copy()
+    an = (Q[:, M.LAN] + Q[:, M.RAN]) / 2; sh = (Q[:, M.LSH] + Q[:, M.RSH]) / 2
+    v = (sh - an).mean(0); th = np.arctan2(v[0], v[2])
+    c, s = np.cos(-th), np.sin(-th)
+    Ry = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    for i in range(len(Q)): Q[i] = (Q[i] - an[i]) @ Ry.T + an[i]
+    print('upright: took off %.1f deg of lean' % np.degrees(th))
+    return Q
+
+
 S = lm('sneak', 1.1)
 SS = lambda a, b: M.to_body(S, int(a * 24), int(b * 24))
 SNEAK_STAND = float(np.median(hip_height(SS(0, 1))))
-clips.append(('idle', loopfade(SS(0.5, 4.6), 16), 24, True, None, SNEAK_STAND))
+clips.append(('idle', loopfade(upright(SS(0.5, 4.6)), 16), 24, True, None, SNEAK_STAND))
 Sb = M.to_body(S, 150, 260)
 sneakQ = cycle(Sb, [177 - 150, 222 - 150], 90)
 clips.append(('sneak', sneakQ, 48, True, None, SNEAK_STAND))
-clips.append(('pockets', SS(11.0, 12.75), 24, False, None, SNEAK_STAND))
-clips.append(('wave', SS(12.75, 14.9), 24, False, None, SNEAK_STAND))
+clips.append(('pockets', upright(SS(11.0, 12.75)), 24, False, None, SNEAK_STAND))
+clips.append(('wave', upright(SS(12.75, 14.9)), 24, False, None, SNEAK_STAND))
 
 for nm, Q, fps, loop, roots, stand in clips:
     act = bake(nm, Q, fps, loop, roots, stand)

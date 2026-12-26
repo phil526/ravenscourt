@@ -6,3 +6,14 @@ Run with Blender as a Python module (`bpy`, Blender 5.x) and Node 22 with `@gltf
 - `parents/`: `make_parent.py -- mum|dad out.glb --stage all` builds Mum or Dad from the CC0 MakeHuman base (mpfb2 data), paints the face from the Nano Banana close-up with MediaPipe face landmarks, dresses them (`outfit.py`, `dress.py`) and renders a check sheet; `export_parent.py -- mum|dad out.glb` joins and exports for `bake.py`.
 - `car/make_car.py -- out.glb [--render]`: the family estate in the game's car space (body loft, shut lines, the rear right door as its own piece, lamps laid onto the body, wheel). `src/world/car.ts` swaps it in for the coded body.
 - `tools/`: `graft.mjs` (prune clip channels), `pack.mjs` (meshopt pack), inspectors.
+
+## 0.9.1: Higgsfield parents and ElevenLabs sound
+
+- `parents_hf/`: the four parents are Higgsfield 3D (Hunyuan) models made from front/side/back views of the Nano Banana sheets.
+  `prep.py` (scale, feet on the floor, 60k faces, facing glTF +Z) -> Higgsfield auto-rig (`model_url` = the uploaded file's
+  url, `height_meters`) -> `tomixamo.py` (mixamorig: names, turned to face +X) -> `mocap/bake.py` (the 14 clips; it now
+  copes with rigs that have no finger bones, and stands the idle/pockets/wave captures up straight) -> `tools/graft.mjs`
+  -> `tools/packtex.mjs` (2K textures, meshopt) -> `assets/models/rig/{dad,mum,mum_o,dad_o}.glb`. `look.py` renders checks.
+- `sound/sound_prep.py`: trims and levels the ElevenLabs takes, cuts the footstep takes into single steps, closes the
+  music loop, and writes the small mp3s in `assets/sound/`. `audio.ts` plays them and falls back to the synthesised
+  sounds until they are decoded. Only the title hymn is recorded so far; the other five pieces follow later.
