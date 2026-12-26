@@ -21,7 +21,7 @@ export class Input {
   onPhoneTab: (d: number) => void = () => {};
   onFreeBack: () => boolean = () => false;
   padActive = false; touchSeen = false;
-  touchX = 0; touchY = 0;
+  touchX = 0; touchY = 0; touchRun = false;
   run = false;
   private look = { x: 0, y: 0 };
   private held = new Set<string>();
@@ -126,7 +126,7 @@ export class Input {
 
   poll(now: number): void {
     const pad = this.firstPad();
-    if (!pad) { this.padMove.x = this.padMove.y = 0; this.padLook.x = this.padLook.y = 0; this.padWas.length = 0; return; }
+    if (!pad) { this.padMove.x = this.padMove.y = 0; this.padLook.x = this.padLook.y = 0; this.padWas.length = 0; this.run = this.held.has('ShiftLeft') || this.held.has('ShiftRight') || this.touchRun; return; }
     const down = (i: number) => { const b = pad.buttons[i]; return !!b && (b.pressed || b.value > 0.5); };
     const was = this.padWas;
     const hit = (i: number) => down(i) && !was[i];
@@ -144,7 +144,7 @@ export class Input {
     if (fresh) this.onGesture();
     const echo = used && performance.now() - this.keyAt < 120;
     const act = () => { this.padAt = performance.now(); };
-    this.run = down(PAD.lt) || down(PAD.rt) || down(PAD.x) || this.held.has('ShiftLeft') || this.held.has('ShiftRight');
+    this.run = down(PAD.lt) || down(PAD.rt) || down(PAD.x) || this.held.has('ShiftLeft') || this.held.has('ShiftRight') || this.touchRun;
     if (!echo) {
       if (this.free) {
         if (hit(PAD.a)) { this.actEdge = true; this.mashCount++; act(); }

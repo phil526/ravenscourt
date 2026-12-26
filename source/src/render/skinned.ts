@@ -57,7 +57,7 @@ export class SkinnedBody {
   private w = { loco: 0, move: 0, once: 0 };
   private moveName: string | null = null;
   private onceName: string | null = null; private onceN = 0; private onceT = 0;
-  private locoMix = { idle: 1, walk: 0, run: 0 };
+  private locoMix: Record<string, number> = { idle: 1, walk: 0, run: 0, sprint: 0 };
 
   constructor(readonly char: Character, model: THREE.Object3D, opt: SkinnedOptions = {}) {
     this.model = model;
@@ -220,7 +220,7 @@ export class SkinnedBody {
     const mixer = new THREE.AnimationMixer(this.model);
     for (const c of clips) {
       const a = mixer.clipAction(c);
-      if (!['idle', 'walk', 'run', 'sneak', 'guard', 'block'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      if (!['idle', 'walk', 'run', 'sprint', 'sneak', 'guard', 'block'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       a.enabled = true; a.setEffectiveWeight(0); a.play();
       this.acts[c.name] = a;
     }
@@ -228,7 +228,7 @@ export class SkinnedBody {
     for (const k of ORDER) this.clipQ[k] = new THREE.Quaternion();
     // how fast each gait was going: the planted foot slides back over the stance by as far as the body moves. The
     // fractions are tuned in the game so the planted foot holds still (measured, not textbook stance times)
-    const stance: Record<string, number> = { walk: 0.48, run: 0.31, sneak: 0.5 };
+    const stance: Record<string, number> = { walk: 0.48, run: 0.31, sprint: 0.27, sneak: 0.5 };
     for (const name of Object.keys(stance)) {
       const a = this.acts[name]; if (!a) continue;
       for (const o of Object.values(this.acts)) o.setEffectiveWeight(0);
@@ -275,14 +275,20 @@ export class SkinnedBody {
     w.loco = ease(w.loco, (1 - sit) * (1 - Math.min(1, Math.abs(c.climbing) * 5)), 8);
     const L = this.locoMix;
     const walkT = Math.min(1, Math.max(0, (sp - 0.12) / 0.6)), runT = Math.min(1, Math.max(0, (sp - 2.2) / 0.9));
-    L.idle = ease(L.idle, 1 - walkT, 10); L.run = ease(L.run, walkT * runT, 10); L.walk = Math.max(0, 1 - L.idle - L.run);
+    // a sprint clip (from the 26 Dec Muse take) takes over above a fast run, where the game lets the player sprint
+    const sprT = A.sprint ? Math.min(1, Math.max(0, (sp - 3.6) / 1.1)) : 0;
+    L.idle = ease(L.idle, 1 - walkT, 10); L.run = ease(L.run, walkT * runT * (1 - sprT), 10);
+    L.sprint = ease(L.sprint ?? 0, walkT * runT * sprT, 10); L.walk = Math.max(0, 1 - L.idle - L.run - L.sprint);
     // the gaits keep their feet planted: play them at the speed the body is really moving
     if (A.walk && this.native.walk) A.walk.timeScale = Math.max(0.35, sp / (this.native.walk * c.root.scale.y * this.scaleK()));
     if (A.run && this.native.run) A.run.timeScale = Math.max(0.5, sp / (this.native.run * c.root.scale.y * this.scaleK()));
-    // the walk and run share a phase so they cross-fade foot for foot
-    if (A.walk && A.run) {
-      const lead = L.run > L.walk ? A.run : A.walk, follow = lead === A.run ? A.walk : A.run;
-      follow.time = (lead.time / lead.getClip().duration) * follow.getClip().duration;
+    if (A.sprint && this.native.sprint) A.sprint.timeScale = Math.max(0.6, sp / (this.native.sprint * c.root.scale.y * this.scaleK()));
+    // the gaits share a phase so they cross-fade foot for foot (all start on the left foot forward)
+    const gaits = (['walk', 'run', 'sprint'] as const).filter(n => A[n]);
+    if (gaits.length > 1) {
+      const lead = gaits.reduce((a, b) => (L[b] ?? 0) > (L[a] ?? 0) ? b : a);
+      const ph = A[lead].time / A[lead].getClip().duration;
+      for (const n of gaits) if (n !== lead) A[n].time = ph * A[n].getClip().duration;
     }
     const top = Math.max(w.once, 0), mid = (1 - top) * w.move, base = (1 - top) * (1 - w.move);
     for (const [n, a] of Object.entries(A)) {
@@ -292,6 +298,7 @@ export class SkinnedBody {
       else if (n === 'idle') k = base * L.idle;
       else if (n === 'walk') k = base * L.walk;
       else if (n === 'run') k = base * L.run;
+      else if (n === 'sprint') k = base * (L.sprint ?? 0);
       a.setEffectiveWeight(k);
     }
     mixer.update(dt);
@@ -369,6 +376,39 @@ export class SkinnedBody {
       b.quaternion.multiplyQuaternions(q1, N[k]);
     }
     if (this.mixer) this.blendClips();
+    this.straighten();
+  }
+
+  /** Keep the body upright. The mocap clips, the rig's weight shifts and the blend between them could leave the head a
+   *  few degrees off to one side and the shoulders hunched, so the people looked as if they were leaning into a wind.
+   *  Measure where the head sits over the hips in the character's own frame and turn the lower spine to put it back:
+   *  no sideways lean at all, and a forward lean that grows with speed (upright standing, a little into a walk, more
+   *  into a sprint). Sitting and fight moves keep whatever they do. */
+  private straighten(): void {
+    const c = this.char;
+    // standing clips (idle, hands in pockets, a wave, sneaking) are straightened too; fight moves are left alone
+    const fight = this.moveName && !/^(idle|pockets|wave|sneak)$/.test(this.moveName) ? this.w.move : 0;
+    const k = (1 - c.sitNow) * (1 - Math.max(this.w.once, fight));
+    if (k < 0.02) return;
+    // arm poses (holding, waving, hands on hips) still stand up straight; poses that reach or push forward keep their
+    // forward lean, but nothing leans sideways
+    const kF = k * (1 - (/^(hug|push|reach|grab|shove|pin|defend|write)$/.test(c.pose) ? c.poseWeight : 0));
+    const hips = this.bones.hips, sp = this.bones.spine, head = this.bones.head;
+    this.container.updateMatrixWorld(true);
+    const ph = hips.getWorldPosition(v1), d = head.getWorldPosition(v2).sub(ph);
+    const hr = c.root.rotation.y, fwd = v3.set(Math.sin(hr), 0, Math.cos(hr)), side = v4.set(fwd.z, 0, -fwd.x);
+    const len = d.length(); if (len < 1e-4) return;
+    const f = d.dot(fwd), s = d.dot(side), up = d.y;
+    // the forward lean allowed: none standing, about 5 degrees walking, up to about 14 at a full sprint
+    const maxF = Math.tan((1.5 + Math.min(12.5, c.speed * 2.6)) * Math.PI / 180) * up;
+    const fT = Math.min(f, maxF) * (f > 0 ? 1 : 0.4);
+    const want = v5.copy(fwd).multiplyScalar(f + (fT - f) * kF).addScaledVector(side, s * (1 - k)).setY(up).normalize().multiplyScalar(len);
+    q1.setFromUnitVectors(v6.copy(d).normalize(), want.normalize());
+    // apply the world-space turn to the spine bone: local = parentWorld^-1 * turn * world
+    sp.getWorldQuaternion(q2);
+    q2.premultiply(q1);
+    sp.parent!.getWorldQuaternion(q3).invert();
+    sp.quaternion.copy(q3.multiply(q2));
   }
 
   /** Lay the clip pose over the rig's. Legs and hips take the gait; arms too unless the rig is acting a pose; the neck
