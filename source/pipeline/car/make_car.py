@@ -313,25 +313,30 @@ def ring_outline(pts, inset):
     return [tuple(c + (Vector(p) - c) * inset) for p in pts]
 parts = []
 # ---- front: grille, headlamps with an amber strip, lower intake, fog lamps, plate
-gr = rrect(0, 0.635, 0.64, 0.19, 0.045)
+gr = rrect(0, 0.628, 0.6, 0.235, 0.05)
 parts.append(decal('grille', gr, 'black', '+z', 0.003))
 gf = decal('gfr', gr, 'black', '+z', 0.012)    # only its outline is used: a chrome tube round the grille
 gpts = [G(v.co) for v in gf.data.vertices][:len(gr)]
 kill(gf)
-parts.append(tube('grille_frame', [tuple(p) for p in gpts], 0.011, 'chrome', closed=True))
-for i in range(6):
-    y = 0.56 + i * 0.03
-    parts.append(decal('gbar', rrect(0, y, 0.58, 0.009, 0.004, 2), 'chrome', '+z', 0.008, res=0.02))
+parts.append(tube('grille_frame', [tuple(p) for p in gpts], 0.013, 'chrome', closed=True))
+# egg-crate: thin dark-chrome bars both ways inside the frame
+for i in range(5):
+    y = 0.545 + i * 0.041
+    parts.append(decal('gbar', rrect(0, y, 0.55, 0.007, 0.003, 2), 'plastic', '+z', 0.007, res=0.02))
+for i in range(9):
+    x = -0.24 + i * 0.06
+    parts.append(decal('gvbar', rrect(x, 0.628, 0.007, 0.2, 0.003, 2), 'plastic', '+z', 0.007, res=0.02))
 for s_ in (1, -1):
-    hl = [(s_ * 0.37, 0.712), (s_ * 0.62, 0.725), (s_ * 0.8, 0.7), (s_ * 0.875, 0.655), (s_ * 0.86, 0.605), (s_ * 0.6, 0.588), (s_ * 0.4, 0.6), (s_ * 0.355, 0.655)]
+    hl = [(s_ * 0.335, 0.735), (s_ * 0.6, 0.752), (s_ * 0.79, 0.735), (s_ * 0.885, 0.69), (s_ * 0.89, 0.63), (s_ * 0.8, 0.6), (s_ * 0.55, 0.585), (s_ * 0.35, 0.605), (s_ * 0.32, 0.67)]
     parts.append(decal('lamp', hl, 'chrome', '+z', 0.005))
     hp = decal('lampr', hl, 'black', '+z', 0.012); lp = [tuple(G(v.co)) for v in hp.data.vertices][:len(hl)]; kill(hp)
-    parts.append(tube('lamp_rim', lp, 0.007, 'black', closed=True))
-    for cx, rr in ((0.47, 0.05), (0.64, 0.045)):
-        circ = lambda r_: [(s_ * cx + r_ * math.cos(a * math.pi / 10), 0.65 + r_ * math.sin(a * math.pi / 10)) for a in range(20)]
-        parts.append(decal('projb', circ(rr), 'black', '+z', 0.008, res=0.01))
-        parts.append(decal('projl', circ(rr * 0.72), 'lens', '+z', 0.011, res=0.01))
-    am = [(s_ * 0.76, 0.69), (s_ * 0.84, 0.678), (s_ * 0.868, 0.648), (s_ * 0.78, 0.66)]
+    parts.append(tube('lamp_rim', lp, 0.006, 'black', closed=True))
+    for cx, cy, rr in ((0.47, 0.665, 0.058), (0.66, 0.67, 0.04)):
+        circ = lambda r_: [(s_ * cx + r_ * math.cos(a * math.pi / 10), cy + r_ * math.sin(a * math.pi / 10)) for a in range(20)]
+        parts.append(decal('projb', circ(rr), 'chrome', '+z', 0.009, res=0.01))
+        parts.append(decal('projl', circ(rr * 0.62), 'black', '+z', 0.011, res=0.01))
+        parts.append(decal('projc', circ(rr * 0.4), 'lens', '+z', 0.0125, res=0.01))
+    am = [(s_ * 0.79, 0.715), (s_ * 0.87, 0.685), (s_ * 0.875, 0.645), (s_ * 0.8, 0.665)]
     parts.append(decal('amber', am, 'amber', '+z', 0.01, res=0.01))
     fog = [(s_ * 0.66 + 0.05 * math.cos(a * math.pi / 8), 0.36 + 0.035 * math.sin(a * math.pi / 8)) for a in range(16)]
     parts.append(decal('fogr', ring_outline(fog, 1.3), 'black', '+z', 0.004))
@@ -526,9 +531,9 @@ if RENDER:
     for loc, e in (((4, -6, 7), 3.0), ((-6, 4, 5), 1.2)):
         ld = bpy.data.lights.new('l', 'SUN'); ld.energy = e; ld.angle = 0.3; lo = bpy.data.objects.new('l', ld); C.objects.link(lo)
         lo.rotation_euler = (Vector(loc).to_track_quat('Z', 'Y')).to_euler()
-    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); C.objects.link(cam); scene.camera = cam; cam.data.lens = 70
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); C.objects.link(cam); scene.camera = cam; cam.data.lens = 50
     scene.render.resolution_x, scene.render.resolution_y = 672, 378
-    views = {'q': B(4.6, 1.5, 5.6), 'side': B(-8.2, 0.9, 0.0), 'rear': B(0, 1.2, -8.0), 'front': B(0, 1.2, 8.0)}
+    views = {'q': B(5.2, 1.6, 6.4), 'side': B(-9.6, 0.9, 0.0), 'rear': B(0, 1.2, -8.2), 'front': B(0, 1.2, 8.2)}
     from PIL import Image
     shots = []
     for k, p in views.items():

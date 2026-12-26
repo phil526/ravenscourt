@@ -995,8 +995,8 @@ export const CAST: Record<string, Spec> = {
 /** Mum and Dad, chosen to match the kid picked. */
 export function parents(kid: Spec): [Spec, Spec] {
   if (kid.id === 'ollie') return [
-    { id: 'mum', model: 'none', name: 'Mum', kind: 'adult', build: 0.92, skin: '#f2c9ab', hair: '#a0703a', hairStyle: 'bun', eyes: '#5d8fb8', outfit: 'cardigan', lower: 'jeans', trouser: '#3f4f73', blush: 'rgba(255,110,110,0.3)' },
-    { id: 'dad', model: 'none', name: 'Dad', kind: 'adult', build: 1.1, skin: '#eab896', hair: '#8a6a40', hairStyle: 'short', eyes: '#4a6a8a', outfit: 'dadjumper', lower: 'jeans', blush: 'rgba(255,110,110,0.3)' },
+    { id: 'mum', model: 'mum_o', name: 'Mum', kind: 'adult', build: 0.92, skin: '#f2c9ab', hair: '#a0703a', hairStyle: 'bun', eyes: '#5d8fb8', outfit: 'cardigan', lower: 'jeans', trouser: '#3f4f73', blush: 'rgba(255,110,110,0.3)' },
+    { id: 'dad', model: 'dad_o', name: 'Dad', kind: 'adult', build: 1.1, skin: '#eab896', hair: '#8a6a40', hairStyle: 'short', eyes: '#4a6a8a', outfit: 'dadjumper', lower: 'jeans', blush: 'rgba(255,110,110,0.3)' },
   ];
   const skin = kid.id === 'tobi' ? '#7d4a2c' : '#704028';
   return [

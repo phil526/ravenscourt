@@ -39,7 +39,7 @@ const RIG_FILES = import.meta.glob('../../assets/models/rig/*.glb', { eager: tru
 for (const [k, u] of Object.entries(RIG_FILES)) MODELS[k.split('/').pop()!.replace('.glb', '')] = u;
 const castUrl = (id: string) => MODELS[id];
 /** Tripo's own rigs face +X; the Higgsfield-rigged ones were turned to face +Z */
-const modelYaw = (id: string) => (id === 'tobi' || id === 'amara' || id === 'ollie' || id === 'mum' || id === 'dad' ? -Math.PI / 2 : 0);
+const modelYaw = (id: string) => (id === 'tobi' || id === 'amara' || id === 'ollie' || id === 'mum' || id === 'dad' || id === 'mum_o' || id === 'dad_o' ? -Math.PI / 2 : 0);
 /** Everyone built in Tripo, for the Cast screen. h = standing height in metres. */
 const TRIPO_CAST = [
   { id: 'tobi', name: 'Tobi Adeyemi', role: 'New pupil', h: 1.62 },
@@ -886,7 +886,7 @@ export class Game {
       dad.setPose('hold');
       await D.walk(dad, [[-1.15, 14.85]], 1.0, () => 0);
       dad.faceTowards(kid.root.position.x, kid.root.position.z); kid.faceTowards(dad.root.position.x, dad.root.position.z);
-      D.cut(this.rel(kid, 0.45, 1.3, -0.9), this.headOf(dad, -0.12), 36);
+      D.cut(this.rel(kid, -0.45, 1.3, -0.9), this.headOf(dad, -0.12), 36);   // over the far shoulder: Mum stands at the near one
       await this.line(dad, 'Don\'t forget your bag. Mum\'s put a letter in the front pocket. Read it tonight, not now.', 'kind', { look: kid, pose: 'present' });
       this.wearBag(kid); audio.play('grab'); dad.setPose('idle');
       await this.line(kid, 'Got it. Thanks, Dad.', 'happy', { look: dad, auto: 1.4 });
@@ -1423,6 +1423,9 @@ export class Game {
       this.dir.update(dt);
       // the engine only ever runs while the car is actually driving in the scene on screen
       if (audio.carRunning && (!this.carCurve || this.key !== 'ext' || !this.car.root.visible)) audio.car(0, 0);
+      // background sound: the grounds by day, the halls indoors, nothing at night or on the menus
+      const night = (this.day.minutes) >= 20 * 60;
+      audio.ambience(this.mode === 'title' || this.mode === 'select' || this.mode === 'cast' || night ? 'none' : this.key === 'ext' ? 'day' : 'hall');
       // free roam
       if (this.mode === 'free' && this.player && this.area) {
         const blockers: { x: number; z: number; r: number }[] = [];

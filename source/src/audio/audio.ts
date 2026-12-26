@@ -5,6 +5,19 @@
 // for each character while their lines type out.
 
 import { SR } from './palaxdsp';
+
+// Recorded sounds made in ElevenLabs (26 Dec 2026, 0.9.1): every effect, the footsteps, the car, two ambience beds and
+// the title hymn. Each is a small mp3 inlined in the page. Until they are decoded (a moment after the first tap) the
+// synthesised versions below stand in, so nothing is ever silent. The other music pieces are still played live
+// until their recordings are made.
+const SAMPLE_URLS = import.meta.glob('../../assets/sound/*.mp3', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+/** level of each recorded effect against the old mix (the files are all peak-normalised) */
+const GAIN: Record<string, number> = {
+  tick: 0.35, chime: 0.4, door: 0.75, carDoor: 0.45, bell: 0.45, caw: 0.35, whoosh: 0.3, sting: 0.45, thud: 0.5, shutter: 0.4,
+  grab: 0.45, boot: 0.45, clockTick: 0.35, pop: 0.2, splash: 0.6, punch: 0.6, creak: 0.45, alarm: 0.45, miss: 0.35, scribble: 0.35,
+};
+/** recorded music: the track it replaces and its level */
+const MUSIC_FILES: Partial<Record<string, { file: string; gain: number }>> = { title: { file: 'music_title', gain: 1.4 } };
 import { menuTick, menuChime, CHIME_LEVEL } from './chimes';
 
 export type Track = 'none' | 'title' | 'wonder' | 'tour' | 'office' | 'bully' | 'calm';
@@ -99,6 +112,13 @@ export class Audio {
   private timer = 0;
   private engine: { o: OscillatorNode; o2: OscillatorNode; g: GainNode; f: BiquadFilterNode; n: AudioBufferSourceNode; ng: GainNode } | null = null;
   musicVol = 0.7; sfxVol = 0.9;
+  /** decoded recordings, by file name (tick, step_gravel0, music_title...) */
+  private samples: Record<string, AudioBuffer> = {};
+  private musicSrc: AudioBufferSourceNode | null = null;
+  private carS: { e: AudioBufferSourceNode; eg: GainNode; t: AudioBufferSourceNode; tg: GainNode } | null = null;
+  private amb: { kind: string; src: AudioBufferSourceNode; g: GainNode } | null = null;
+  private ambWant = 'none';
+  private lastStep: Record<string, number> = {};
 
   /** Start sound on the first gesture (browsers insist). */
   unlock(): void {
@@ -126,7 +146,36 @@ export class Audio {
     const toBuf = (b: Float32Array) => { const ab = ctx.createBuffer(1, b.length, SR); ab.copyToChannel(b as Float32Array<ArrayBuffer>, 0); return ab; };
     this.bufs.tick = toBuf(menuTick()); this.bufs.chime = toBuf(menuChime());
     this.timer = window.setInterval(() => this.schedule(), 40);
+    this.loadSamples();
     if (this.track !== 'none') { const t = this.track; this.track = 'none'; this.music(t); }
+  }
+
+  /** Decode the recordings. Each one takes over from its synthesised stand-in as soon as it is ready. */
+  private loadSamples(): void {
+    const ctx = this.ctx!;
+    for (const [path, url] of Object.entries(SAMPLE_URLS)) {
+      const name = path.slice(path.lastIndexOf('/') + 1, -4);
+      fetch(url).then(r => r.arrayBuffer()).then(ab => new Promise<AudioBuffer>((ok, bad) => ctx.decodeAudioData(ab, ok, bad))).then(buf => {
+        this.samples[name] = buf;
+        // a recorded piece arriving for the track already playing: cross over to it
+        if (name.startsWith('music_') && MUSIC_FILES[this.track]?.file === name) this.music(this.track, 1.5, true);
+        if (name === 'amb_' + this.ambWant) { const w = this.ambWant; this.ambWant = ''; this.ambience(w as 'day'); }
+      }).catch(() => { /* keep the synthesised version */ });
+    }
+  }
+
+  /** A quiet bed of background sound under everything: the grounds by day, the old building's halls, or none. */
+  ambience(kind: 'none' | 'day' | 'hall'): void {
+    if (kind === this.ambWant) return;
+    this.ambWant = kind;
+    const ctx = this.ctx; if (!ctx) return;
+    const now = ctx.currentTime;
+    if (this.amb) { const a = this.amb; a.g.gain.cancelScheduledValues(now); a.g.gain.setValueAtTime(a.g.gain.value, now); a.g.gain.linearRampToValueAtTime(0, now + 1.5); setTimeout(() => { try { a.src.stop(); } catch { /* done */ } a.g.disconnect(); }, 2000); this.amb = null; }
+    const buf = this.samples['amb_' + kind]; if (!buf) return;
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(kind === 'day' ? 0.14 : 0.1, now + 2);
+    src.connect(g).connect(this.sfxBus); src.start(now, Math.random() * buf.duration);
+    this.amb = { kind, src, g };
   }
 
   setVolumes(music: number, sfx: number): void {
@@ -137,14 +186,23 @@ export class Audio {
   }
 
   // ---------------------------------------------------------------------------------------------- music
-  music(t: Track, fade = 1.2): void {
-    if (t === this.track) return;
+  music(t: Track, fade = 1.2, force = false): void {
+    if (t === this.track && !force) return;
     this.track = t;
     const ctx = this.ctx; if (!ctx) return;
     const now = ctx.currentTime;
-    if (this.pieceGain) { const g = this.pieceGain; g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0, now + fade); setTimeout(() => g.disconnect(), fade * 1000 + 3000); }
-    this.pieceGain = null; this.piece = null;
+    if (this.pieceGain) { const g = this.pieceGain, src = this.musicSrc; g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(g.gain.value, now); g.gain.linearRampToValueAtTime(0, now + fade); setTimeout(() => { g.disconnect(); try { src?.stop(); } catch { /* done */ } }, fade * 1000 + 3000); }
+    this.pieceGain = null; this.piece = null; this.musicSrc = null;
     if (t === 'none') return;
+    // a recorded piece, if this track has one and it is decoded
+    const rec = MUSIC_FILES[t], buf = rec && this.samples[rec.file];
+    if (rec && buf) {
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(rec.gain, now + Math.min(fade, 1.5));
+      g.connect(this.musicBus);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(g); src.start(now + 0.05);
+      this.pieceGain = g; this.musicSrc = src;
+      return;
+    }
     this.piece = PIECES[t]();
     this.piece.notes.sort((a, b) => a[0] - b[0]);
     const g = ctx.createGain(); g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(1, now + Math.min(fade, 0.8));
@@ -246,6 +304,13 @@ export class Audio {
     const ctx = this.ctx; if (!ctx) return;
     const at = ctx.currentTime + 0.005;
     const src = (buf: AudioBuffer, v: number) => { const s = ctx.createBufferSource(); s.buffer = buf; const g = ctx.createGain(); g.gain.value = v; s.connect(g).connect(this.sfxBus); s.start(at); };
+    const rec = this.samples[name];
+    if (rec) {   // the recording, a touch different in pitch each time so repeats don't sound copied
+      const s = ctx.createBufferSource(); s.buffer = rec;
+      if (name !== 'tick' && name !== 'chime') s.playbackRate.value = 0.96 + Math.random() * 0.08;
+      const g = ctx.createGain(); g.gain.value = (GAIN[name] ?? 0.5) * vol; s.connect(g).connect(this.sfxBus); s.start(at);
+      return;
+    }
     switch (name) {
       case 'tick': src(this.bufs.tick, CHIME_LEVEL.tick * 2 * vol); break;
       case 'chime': src(this.bufs.chime, CHIME_LEVEL.chime * 2.4 * vol); break;
@@ -291,6 +356,18 @@ export class Audio {
   step(surface: 'gravel' | 'stone' | 'wood', foot: number, vol = 1): void {
     const ctx = this.ctx; if (!ctx) return;
     const at = ctx.currentTime + 0.003;
+    // recorded steps: one of six, never the same one twice running
+    if (this.samples[`step_${surface}0`]) {
+      let k = Math.floor(Math.random() * 6); if (k === this.lastStep[surface]) k = (k + 1 + Math.floor(Math.random() * 5)) % 6;
+      this.lastStep[surface] = k;
+      const buf = this.samples[`step_${surface}${k}`] ?? this.samples[`step_${surface}0`];
+      const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 0.94 + Math.random() * 0.12 - foot * 0.03;
+      const g = ctx.createGain(); g.gain.value = (surface === 'gravel' ? 0.5 : surface === 'stone' ? 0.55 : 0.3) * vol;
+      s.connect(g).connect(this.sfxBus);
+      if (surface === 'stone') { const r = ctx.createGain(); r.gain.value = 0.35; g.connect(r).connect(this.verbSend); }
+      s.start(at);
+      return;
+    }
     if (surface === 'gravel') { this.noiseHit(at, 0.12, 'bandpass', 2200 + foot * 300, 0.7, 0.32 * vol); this.noiseHit(at + 0.03, 0.08, 'highpass', 4000, 1, 0.12 * vol); }
     else if (surface === 'stone') { this.noiseHit(at, 0.05, 'bandpass', 1800 + foot * 200, 2, 0.35 * vol, this.sfxBus); this.noiseHit(at, 0.05, 'bandpass', 1800, 2, 0.12 * vol, this.verbSend); }
     else { this.noiseHit(at, 0.07, 'bandpass', 700 + foot * 80, 2, 0.4 * vol); }
@@ -308,10 +385,26 @@ export class Audio {
   }
 
   /** true while the engine voices exist */
-  get carRunning(): boolean { return !!this.engine; }
+  get carRunning(): boolean { return !!this.engine || !!this.carS; }
   /** The family car's engine and the crunch of its tyres; speed in m/s, 0 stops it. */
   car(speed: number, vol = 1): void {
     const ctx = this.ctx; if (!ctx) return;
+    // the recorded engine and tyres on gravel, pitched and faded with the speed
+    if ((this.samples.engine && this.samples.tyres && !this.engine) || this.carS) {
+      if (!this.carS && speed > 0.01) {
+        const loop = (b: AudioBuffer) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; const g = ctx.createGain(); g.gain.value = 0; s.connect(g).connect(this.sfxBus); s.start(ctx.currentTime, Math.random() * b.duration); return [s, g] as const; };
+        const [e, eg] = loop(this.samples.engine), [t, tg] = loop(this.samples.tyres);
+        this.carS = { e, eg, t, tg };
+      }
+      const c = this.carS; if (!c) return;
+      const now = ctx.currentTime;
+      c.e.playbackRate.setTargetAtTime(Math.min(1.35, 0.82 + speed * 0.035), now, 0.3);
+      c.t.playbackRate.setTargetAtTime(Math.min(1.3, 0.75 + speed * 0.05), now, 0.3);
+      c.eg.gain.setTargetAtTime(speed > 0.01 ? 0.32 * vol : 0, now, 0.4);
+      c.tg.gain.setTargetAtTime(Math.min(1, speed / 6) * 0.38 * vol, now, 0.3);
+      if (speed <= 0.01 && vol === 0) { const cc = c; setTimeout(() => { try { cc.e.stop(); cc.t.stop(); } catch { /* done */ } }, 1500); this.carS = null; }
+      return;
+    }
     if (!this.engine && speed > 0.01) {
       // a soft, distant purr rather than a buzz: small speakers (iPad) turned the old low sawtooth into a loud hum
       const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 70;
@@ -336,3 +429,6 @@ export class Audio {
 }
 
 export const audio = new Audio();
+
+// test hook (read-only use by the test scripts)
+(globalThis as unknown as { __audio?: Audio }).__audio = audio;
