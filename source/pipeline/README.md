@@ -17,3 +17,9 @@ Run with Blender as a Python module (`bpy`, Blender 5.x) and Node 22 with `@gltf
 - `sound/sound_prep.py`: trims and levels the ElevenLabs takes, cuts the footstep takes into single steps, closes the
   music loop, and writes the small mp3s in `assets/sound/`. `audio.ts` plays them and falls back to the synthesised
   sounds until they are decoded. Only the title hymn is recorded so far; the other five pieces follow later.
+
+## 0.9.2 (26 Dec 2026): music from ChatGPT
+
+- The five remaining pieces (wonder, tour, office, bully, calm) and the night ambience were made with ChatGPT's sound generation.
+- `sound/sound_prep.py` loudness-matches each piece to the ElevenLabs hymn (RMS, soft-limited peaks; calm sits 2 dB and office 1 dB lower) and folds 2.5 s of each piece's end over its start to close the loop.
+- `src/audio/audio.ts` MUSIC_FILES lists every recorded piece; `ambience('night')` plays from 20:00.
