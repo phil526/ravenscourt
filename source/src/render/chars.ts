@@ -296,7 +296,17 @@ export class Character {
   private climb = 0; private plantY = [NaN, NaN]; private ikOff = [0, 0]; private hipDrop = 0;
   twist = 0;                 // body yaw for acting
   headTilt = 0;
-  private sitNow = 0;
+  sitNow = 0;
+  /** A motion-capture move held on a real 3D model (loops until cleared), e.g. 'guard'. Rig-only figures ignore it. */
+  move: string | null = null;
+  /** A one-off motion-capture move (a punch, taking a hit); n changes each time so the same move can repeat. */
+  once: { name: string; n: number } | null = null;
+  private onceN = 0;
+  playOnce(name: string): void { this.once = { name, n: ++this.onceN }; }
+  /** How far the arms are in an acting pose (0 = free to swing) */
+  get poseWeight(): number { return this.poseW; }
+  /** -0.4..0.6 when going down or up steps */
+  get climbing(): number { return this.climb; }
   /** extra wiggle for waving */
   waving = false;
   stomp = 0;
@@ -985,8 +995,8 @@ export const CAST: Record<string, Spec> = {
 /** Mum and Dad, chosen to match the kid picked. */
 export function parents(kid: Spec): [Spec, Spec] {
   if (kid.id === 'ollie') return [
-    { id: 'mum', name: 'Mum', kind: 'adult', build: 0.92, skin: '#f2c9ab', hair: '#a0703a', hairStyle: 'bun', eyes: '#5d8fb8', outfit: 'cardigan', lower: 'jeans', trouser: '#3f4f73', blush: 'rgba(255,110,110,0.3)' },
-    { id: 'dad', name: 'Dad', kind: 'adult', build: 1.1, skin: '#eab896', hair: '#8a6a40', hairStyle: 'short', eyes: '#4a6a8a', outfit: 'dadjumper', lower: 'jeans', blush: 'rgba(255,110,110,0.3)' },
+    { id: 'mum', model: 'none', name: 'Mum', kind: 'adult', build: 0.92, skin: '#f2c9ab', hair: '#a0703a', hairStyle: 'bun', eyes: '#5d8fb8', outfit: 'cardigan', lower: 'jeans', trouser: '#3f4f73', blush: 'rgba(255,110,110,0.3)' },
+    { id: 'dad', model: 'none', name: 'Dad', kind: 'adult', build: 1.1, skin: '#eab896', hair: '#8a6a40', hairStyle: 'short', eyes: '#4a6a8a', outfit: 'dadjumper', lower: 'jeans', blush: 'rgba(255,110,110,0.3)' },
   ];
   const skin = kid.id === 'tobi' ? '#7d4a2c' : '#704028';
   return [

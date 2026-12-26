@@ -109,9 +109,14 @@ export class Car {
     const dash = new THREE.MeshStandardMaterial({ color: '#2b2a2c', roughness: 0.6 });
     const wood = new THREE.MeshStandardMaterial({ color: '#6b3d22', roughness: 0.35 });
 
+    let outside = true;   // pieces made while this is set are the coded body, replaced by the Blender model once it loads
     const m = (g: THREE.BufferGeometry, mt: THREE.Material | THREE.Material[], x = 0, y = 0, z = 0, parent: THREE.Object3D = this.body) => {
-      const o = new THREE.Mesh(g, mt); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o;
+      const o = new THREE.Mesh(g, mt); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o);
+      if (outside) this.coded.push(o);
+      return o;
     };
+    this.mats = { paint, black, plastic, rubber, chrome, alloy, glass, lens, tail, amber, trim, mirror: new THREE.MeshStandardMaterial({ color: '#c8d4dc', metalness: 1, roughness: 0.05 }),
+      disc: new THREE.MeshStandardMaterial({ color: '#5a5856', metalness: 0.8, roughness: 0.45 }) };
     this.root.add(this.body);
     const O = outline();
     const hw = W / 2, skin = 0.055;
@@ -133,13 +138,17 @@ export class Car {
     this.rearDoor.position.set(-hw, 0, DOOR_F);
     const dskin = m(slab(clip(O, DOOR_R, DOOR_F), 0, skin), paint, 0, 0, -DOOR_F, this.rearDoor);
     dskin.position.x = 0;
+    outside = false;
     m(new THREE.BoxGeometry(0.03, 0.5, DOOR_F - DOOR_R - 0.08), trim, skin + 0.015, 0.68, (DOOR_R - DOOR_F) / 2, this.rearDoor);
     m(new THREE.BoxGeometry(0.05, 0.04, 0.3), wood, skin + 0.035, 0.86, (DOOR_R - DOOR_F) / 2, this.rearDoor);
+    outside = true;
     this.body.add(this.rearDoor);
     this.body.add(this.frontDoor);
     // door cards on the other doors (inside)
+    outside = false;
     for (const [x, z0, z1] of [[hw - skin - 0.015, DOOR_R + 0.04, DOOR_F - 0.04], [hw - skin - 0.015, DOOR_F + 0.04, ZWS - 0.2], [-hw + skin + 0.015, DOOR_F + 0.04, ZWS - 0.2]] as [number, number, number][])
       m(new THREE.BoxGeometry(0.03, 0.5, z1 - z0), trim, x, 0.68, (z0 + z1) / 2);
+    outside = true;
     // bonnet and boot shut lines, bonnet bulge, scuttle panel, fuel cap
     m(new THREE.BoxGeometry(W - 0.2, 0.008, 0.012), black, 0, 0.965, ZWS - 0.02);
     m(new THREE.BoxGeometry(W - 0.12, 0.015, 0.012), black, 0, 0.995, ZBOOT + 0.02);
@@ -190,7 +199,9 @@ export class Car {
     const roofLine: P2[] = [[0.3, 1.5], [0.1, 1.55], [-1.0, 1.585], [-1.95, 1.58], [-2.14, 1.53], [-2.14, 1.5], [-1.95, 1.535], [-1.0, 1.54], [0.1, 1.51]];
     m(slab(roofLine, -gw + 0.02, gw - 0.02, 0.02), paint);
     // headlining (so the roof is not see-through from inside)
-    m(new THREE.BoxGeometry(W - 0.3, 0.02, 1.95), new THREE.MeshStandardMaterial({ color: '#b8ad9c', roughness: 1 }), 0, 1.475, -0.86);
+    outside = false;
+    m(new THREE.BoxGeometry(W - 0.3, 0.02, 1.95), new THREE.MeshStandardMaterial({ color: '#8c8377', roughness: 1 }), 0, 1.475, -0.86);
+    outside = true;
     // wipers
     for (const x of [-0.42, 0.25]) bar(V(x, 1.0, ZWS - 0.04), V(x + 0.42, 1.07, ZWS - 0.17), 0.018, black);
     bar(V(0, 1.03, -2.33), V(0.36, 1.2, -2.29), 0.016, black);
@@ -263,7 +274,7 @@ export class Car {
         nut.position.set(x * 0.01, Math.cos(a + 0.63) * 0.045, Math.sin(a + 0.63) * 0.045); face.add(nut);
       }
       face.add(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 16).rotateZ(Math.PI / 2), chrome));
-      this.wheels.push(g);
+      this.wheels.push(g); this.coded.push(...g.children);
       // arch liner
       const liner = m(new THREE.CylinderGeometry(ARCH_R - 0.01, ARCH_R - 0.01, 0.34, 20, 1, true, -Math.PI / 2 - 1.75, 3.5).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#0d0d0f', roughness: 1, side: THREE.DoubleSide }), x * (hw - 0.19), ARCH_Y, z);
       liner.castShadow = false;
@@ -272,6 +283,7 @@ export class Car {
     }
 
     // ---- interior: dashboard, wheel, instruments, mirror, seats, belts, console, parcel shelf
+    outside = false;
     m(new RoundedBoxGeometry(W - 0.14, 0.24, 0.42, 3, 0.08), dash, 0, 0.86, ZWS - 0.12);
     m(new RoundedBoxGeometry(W - 0.3, 0.035, 0.08, 2, 0.015), wood, 0, 0.8, ZWS - 0.34);
     m(new RoundedBoxGeometry(0.36, 0.13, 0.12, 2, 0.04), dash, -0.42, 1.0, ZWS - 0.22);
@@ -306,9 +318,49 @@ export class Car {
     m(new RoundedBoxGeometry(0.8, 0.34, 0.45, 2, 0.03), new THREE.MeshStandardMaterial({ color: '#203a5e', roughness: 0.6 }), -0.25, 1.17, -2.02);
     for (const dx of [-0.6, 0.1]) m(new THREE.BoxGeometry(0.04, 0.345, 0.46), new THREE.MeshStandardMaterial({ color: '#8a6a3a', roughness: 0.5, metalness: 0.4 }), dx, 1.17, -2.02);
     m(new THREE.CapsuleGeometry(0.13, 0.4, 4, 10).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7a2f2a', roughness: 0.8 }), 0.48, 1.13, -2.0);
+    this.roofBox.push(m(new THREE.BoxGeometry(0.93, 0.02, 0.06), chrome, 0, 1.8, -0.95));
     const box = m(new THREE.SphereGeometry(1, 24, 12).scale(0.46, 0.17, 0.85), new THREE.MeshPhysicalMaterial({ color: '#16171a', roughness: 0.35, clearcoat: 0.6 }), 0, 1.82, -0.95);
-    box.scale.set(1, 1, 1);
-    m(new THREE.BoxGeometry(0.93, 0.02, 0.06), chrome, 0, 1.8, -0.95);
+    box.scale.set(1, 1, 1); this.roofBox.push(box);
+  }
+
+  private coded: THREE.Object3D[] = [];
+  private roofBox: THREE.Object3D[] = [];
+  private mats: Record<string, THREE.Material> = {};
+
+  /** Swap the coded body for the Blender model (car_body, car_door, wheel nodes laid out in this car's own space). */
+  useModel(scene: THREE.Object3D): void {
+    const bodyN = scene.getObjectByName('car_body'), doorN = scene.getObjectByName('car_door'), wheelN = scene.getObjectByName('wheel');
+    if (!bodyN || !doorN || !wheelN) return;
+    const plates: Record<string, THREE.Texture> = { plate_f: DRAWN.sign(['R4V 3N'], '#f6f3e6', '#151515', 512, 128), plate_r: DRAWN.sign(['R4V 3N'], '#f2c93a', '#151515', 512, 128) };
+    const dress = (root: THREE.Object3D) => root.traverse(o => {
+      const me = o as THREE.Mesh; if (!me.isMesh) return;
+      me.castShadow = true; me.receiveShadow = true;
+      const name = (me.material as THREE.Material).name;
+      if (plates[name]) {
+        // the plates come without UVs: lay the sign texture across the plate's own box
+        const g = me.geometry; g.computeBoundingBox(); const bb = g.boundingBox!, pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+        for (let i = 0; i < pos.count; i++) {
+          const u = (pos.getX(i) - bb.min.x) / (bb.max.x - bb.min.x), v = (pos.getY(i) - bb.min.y) / (bb.max.y - bb.min.y);
+          uv[i * 2] = name === 'plate_r' ? 1 - u : u; uv[i * 2 + 1] = v;
+        }
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        me.material = new THREE.MeshStandardMaterial({ map: plates[name], roughness: 0.4 });
+      } else if (this.mats[name]) me.material = this.mats[name];
+      if (name === 'glass') { me.castShadow = false; me.renderOrder = 2; }
+    });
+    // tinted, reflective glass: the cabin reads as a cabin behind it, not an open frame
+    this.mats.glass = new THREE.MeshPhysicalMaterial({ color: '#152027', roughness: 0.04, metalness: 0.35, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide, clearcoat: 1, clearcoatRoughness: 0.03 });
+    for (const o of this.coded) o.visible = false;
+    dress(bodyN); dress(doorN); dress(wheelN);
+    this.body.add(bodyN);
+    doorN.position.sub(this.rearDoor.position); this.rearDoor.add(doorN);
+    for (const g of this.wheels) {
+      const w = wheelN.clone(); w.position.set(0, 0, 0);
+      if (g.position.x < 0) w.scale.x = -1;     // the model's outer face is towards +X
+      g.add(w);
+    }
+    // the roof box sits on the new rails
+    for (const o of this.roofBox) o.position.y -= 0.03;
   }
 
   /** Put the car on a curve at a distance (metres) from its start. Returns false once past the end. */

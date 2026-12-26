@@ -6,6 +6,7 @@
 //   5  the teacher leaves; they are not friendly. Stand up for yourself. Matron. To be continued.
 
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Character, KIDS, CAST, parents, type Spec, type Expr, type Pose } from '../render/chars';
 import { buildExterior, skyDome, type Exterior } from '../world/exterior';
 import { TEX } from '../render/textures';
@@ -27,6 +28,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { SkinnedBody } from '../render/skinned';
 import tobiGlb from '../../assets/models/tobi.glb?url';
+import carGlb from '../../assets/models/car.glb?url';
 import amaraGlb from '../../assets/models/amara.glb?url';
 import ollieGlb from '../../assets/models/ollie.glb?url';
 
@@ -37,7 +39,7 @@ const RIG_FILES = import.meta.glob('../../assets/models/rig/*.glb', { eager: tru
 for (const [k, u] of Object.entries(RIG_FILES)) MODELS[k.split('/').pop()!.replace('.glb', '')] = u;
 const castUrl = (id: string) => MODELS[id];
 /** Tripo's own rigs face +X; the Higgsfield-rigged ones were turned to face +Z */
-const modelYaw = (id: string) => (id === 'tobi' || id === 'amara' || id === 'ollie' ? -Math.PI / 2 : 0);
+const modelYaw = (id: string) => (id === 'tobi' || id === 'amara' || id === 'ollie' || id === 'mum' || id === 'dad' ? -Math.PI / 2 : 0);
 /** Everyone built in Tripo, for the Cast screen. h = standing height in metres. */
 const TRIPO_CAST = [
   { id: 'tobi', name: 'Tobi Adeyemi', role: 'New pupil', h: 1.62 },
@@ -89,16 +91,33 @@ export type { Key };
 /** Your school bag: a battered satchel, the thing Minty takes and the day is about getting back. */
 function makeSatchel(): THREE.Group {
   const g = new THREE.Group();
-  const leather = new THREE.MeshStandardMaterial({ color: '#7a4a26', roughness: 0.75 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#4a2c16', roughness: 0.8 });
-  const brass = new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 0.35, metalness: 0.8 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.1), leather); body.castShadow = true; g.add(body);
-  const flap = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.16, 0.012), dark); flap.position.set(0, 0.05, 0.056); g.add(flap);
-  for (const x of [-0.09, 0.09]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, 0.01), brass); b.position.set(x, -0.03, 0.064); g.add(b); }
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 4, 16, Math.PI), dark); strap.position.y = 0.12; g.add(strap);
+  const leather = new THREE.MeshStandardMaterial({ color: '#7a4a26', roughness: 0.62, map: leatherTex() });
+  const dark = new THREE.MeshStandardMaterial({ color: '#4f2f18', roughness: 0.7, map: leatherTex() });
+  const brass = new THREE.MeshStandardMaterial({ color: '#c9a24a', roughness: 0.3, metalness: 0.85 });
+  const body = new THREE.Mesh(new RoundedBoxGeometry(0.34, 0.25, 0.085, 3, 0.03), leather); body.castShadow = true; g.add(body);
+  // gusset seams and the front pocket
+  const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.26, 0.12, 0.03, 2, 0.012), leather); pocket.position.set(0, -0.045, 0.045); g.add(pocket);
+  const flap = new THREE.Mesh(new RoundedBoxGeometry(0.35, 0.17, 0.014, 2, 0.006), dark); flap.position.set(0, 0.045, 0.05); flap.rotation.x = -0.06; g.add(flap);
+  for (const x of [-0.09, 0.09]) {
+    const sb = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.09, 0.006), dark); sb.position.set(x, -0.02, 0.064); g.add(sb);
+    const b = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.004, 6, 12), brass); b.position.set(x, -0.055, 0.068); g.add(b);
+  }
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.011, 6, 18, Math.PI), dark); strap.position.y = 0.12; g.add(strap);
   // a patch Mum sewed on: the family initial in gold
-  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), brass); patch.position.set(0.12, 0.08, 0.063); g.add(patch);
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.022, 14), brass); patch.position.set(0.13, 0.1, 0.059); g.add(patch);
   return g;
+}
+let LEATHER: THREE.CanvasTexture | null = null;
+/** Worn leather grain with scuffs, drawn once. */
+function leatherTex(): THREE.CanvasTexture {
+  if (LEATHER) return LEATHER;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d')!;
+  x.fillStyle = '#d8d0c8'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) { const v = 180 + Math.random() * 70; x.fillStyle = `rgba(${v},${v - 8},${v - 16},0.35)`; x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 2); }
+  for (let i = 0; i < 40; i++) { x.strokeStyle = `rgba(255,245,230,${0.15 + Math.random() * 0.25})`; x.lineWidth = 0.6 + Math.random(); x.beginPath(); const a = Math.random() * 256, b = Math.random() * 256; x.moveTo(a, b); x.quadraticCurveTo(a + Math.random() * 30 - 15, b + Math.random() * 30 - 15, a + Math.random() * 40 - 20, b + Math.random() * 40 - 20); x.stroke(); }
+  x.strokeStyle = 'rgba(70,40,20,0.5)'; x.setLineDash([3, 3]); x.lineWidth = 1.2; x.strokeRect(8, 8, 240, 240);
+  LEATHER = new THREE.CanvasTexture(cv); LEATHER.colorSpace = THREE.SRGBColorSpace;
+  return LEATHER;
 }
 
 type Mode = 'title' | 'select' | 'cast' | 'cut' | 'free' | 'end';
@@ -183,6 +202,7 @@ export class Game {
     this.cast.piers.addPhone();
     this.kids = KIDS.map(s => this.addActor(s));
     this.ext.scene.add(this.car.root);
+    if (!new URLSearchParams(location.search).has('nomodels')) loadModel(carGlb).then(g => this.car.useModel(g.scene)).catch(e => console.warn('car model', e));
     this.hookInput();
     this.hookTouch();
     this.hookPhone();
@@ -216,12 +236,14 @@ export class Game {
         const sc = SkeletonUtils.clone(g.scene);
         const tint = new THREE.Color(s.tint ?? '#ffffff');
         sc.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { m.material = (Array.isArray(m.material) ? m.material.map(x => x.clone()) : m.material.clone()) as THREE.Material; const mm = m.material as THREE.MeshStandardMaterial; if (mm.color) mm.color.multiply(tint); } });
-        this.bodies.set(c, new SkinnedBody(c, sc, { yaw: modelYaw(s.model!) }));
+        const body = new SkinnedBody(c, sc, { yaw: modelYaw(s.model!) }); body.attachClips(g.animations);
+        this.bodies.set(c, body);
         if (c.bag) c.bag.visible = false;
       }).catch(e => console.warn('extra', s.id, e));
     } else if (url) loadModel(url).then(g => {
       // Tripo exports face +X; the rig faces +Z
-      this.bodies.set(c, new SkinnedBody(c, g.scene, { yaw: modelYaw(s.id) }));
+      const body = new SkinnedBody(c, g.scene, { yaw: modelYaw(s.id) }); body.attachClips(g.animations);
+      this.bodies.set(c, body);
       if (c.bag) c.bag.visible = false;   // the rig's rucksack was sized for the old figure
     }).catch(e => console.warn('model', s.id, e));
     return c;
@@ -240,7 +262,7 @@ export class Game {
     const gy = y ?? (k === 'ext' ? this.ext.groundY(x, z) : 0);
     c.place(x, z, heading, gy);
     c.ground = k === 'ext' ? this.ext.stepY : undefined;
-    c.speed = 0; c.sitting = 0; c.setPose('idle'); c.setExpr('neutral'); c.lookTarget = null; c.talking = false; c.lean = 0; c.twist = 0;
+    c.speed = 0; c.move = null; c.sitting = 0; c.setPose('idle'); c.setExpr('neutral'); c.lookTarget = null; c.talking = false; c.lean = 0; c.twist = 0;
     return c;
   }
   /** Dissolve: freeze the frame on screen as it is now and fade it out over whatever is drawn next. */
@@ -658,6 +680,7 @@ export class Game {
     if (at <= 0) await this.scene1();
     else { for (const c of this.actors) this.hide(c); this.car.root.visible = false; this.put(this.kid, 'ext', -1.95, 14.2, Math.PI); this.put(this.cast.briggs, 'ext', 0.9, 3.4, 0, 1.2); this.ui.fade(0, 0.2); }
     if (!alive()) return;
+    this.wearBag(this.kid);
     this.setTime('door');
     if (at <= 1) await this.roamToDoor();
     if (!alive()) return;
@@ -673,6 +696,53 @@ export class Game {
     this.setTime('bully');
     await this.scene3();
   }
+
+  /** The kid's satchel worn across the body: the bag rides on the right hip, the strap over the left shoulder. */
+  wearBag(c: Character): void {
+    const bag = this.satchel;
+    const hx = Math.abs(c.hip[1].position.x) || 0.1;
+    c.hips.add(bag); bag.visible = true;
+    bag.position.set(-hx - 0.2, -0.04, -0.07); bag.rotation.set(0, -Math.PI / 2 + 0.22, 0.06);
+    bag.scale.setScalar(0.92);
+    // On a real 3D model the bag and strap ride on the model's own hips and chest bones (its motion-capture walk
+    // moves differently from the hidden rig); the rig's groups are the fallback.
+    const body = this.bodies.get(c);
+    this.bagStrap?.removeFromParent();
+    c.root.updateMatrixWorld(true);
+    if (body) {
+      const d = body.bones.hips.getWorldPosition(new THREE.Vector3()).sub(c.hips.getWorldPosition(new THREE.Vector3()));
+      d.y = 0;
+      bag.position.add(c.hips.worldToLocal(c.hips.getWorldPosition(new THREE.Vector3()).add(d)));
+      body.bones.hips.attach(bag);
+    }
+    // strap: a tube from the top of the bag, up across the chest, over the far shoulder and down the back,
+    // built in the chest's space so it bends with the body
+    const chest: THREE.Object3D = body ? body.bones.spine2 : c.spine;
+    const H = c.height / (c.spec.scale ?? 1), zf = 0.185 * H / 1.6;
+    const toS = (v: THREE.Vector3) => chest.worldToLocal(v);
+    const sh = (body ? body.bones.lArm : c.sh[0]).getWorldPosition(new THREE.Vector3()), shR = (body ? body.bones.rArm : c.sh[1]).getWorldPosition(new THREE.Vector3());
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(c.root.quaternion), fw = new THREE.Vector3(0, 0, 1).applyQuaternion(c.root.quaternion);
+    // the model's chest depth: from its spine to the front of the jacket is about zf, the back a little less
+    const mid = sh.clone().lerp(shR, 0.5);
+    const pts = [
+      bag.localToWorld(new THREE.Vector3(0.1, 0.12, 0)),
+      mid.clone().addScaledVector(up, -0.36 * H / 1.6).addScaledVector(fw, zf * 1.32).lerp(shR, 0.35),
+      mid.clone().addScaledVector(up, -0.2 * H / 1.6).addScaledVector(fw, zf * 1.46),
+      mid.clone().addScaledVector(up, -0.05 * H / 1.6).addScaledVector(fw, zf * 1.34).lerp(sh, 0.55),
+      sh.clone().addScaledVector(up, 0.05 * H / 1.6).addScaledVector(fw, 0.03),
+      sh.clone().addScaledVector(up, 0.0).addScaledVector(fw, -zf * 0.62),
+      mid.clone().addScaledVector(up, -0.25 * H / 1.6).addScaledVector(fw, -zf * 0.78).lerp(shR, 0.2),
+      bag.localToWorld(new THREE.Vector3(-0.1, 0.12, 0)),
+    ].map(toS);
+    // built in the chest's space, which may be scaled (the model was sized to the rig): keep the strap 16 mm thick
+    const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, 0.016 / chest.getWorldScale(new THREE.Vector3()).x, 6, false);
+    const st = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#4a2c16', roughness: 0.8 }));
+    st.castShadow = true; this.bagStrap = st; chest.add(st);
+    st.userData.prop = true; bag.userData.prop = true;
+  }
+  bagStrap: THREE.Mesh | null = null;
+  /** The bag comes off the kid (Minty takes it). */
+  dropStrap(): void { this.bagStrap?.removeFromParent(); }
 
   /** Run part of the script as a skippable cutscene. */
   async cutscene(fn: () => Promise<void>): Promise<void> {
@@ -811,7 +881,18 @@ export class Game {
       mum.setExpr('kind'); dad.setExpr('happy');
       await D.walk(mum, [[-2.5, 14.3]], 1.2, () => 0);
       mum.faceTowards(kid.root.position.x, kid.root.position.z); kid.faceTowards(-2.5, 14.3);
-      await this.line(mum, 'I made you flapjacks. They\'re in the tin. Don\'t eat them all at once.', 'kind', { look: kid, pose: 'present' });
+      // Dad brings the bag round from the boot: Mum's letter is in it
+      const bag = this.satchel; dad.hands[1].add(bag); bag.visible = true; bag.position.set(0, -0.2, 0.06); bag.rotation.set(0.3, 0, 0.2); bag.scale.setScalar(1);
+      dad.setPose('hold');
+      await D.walk(dad, [[-1.15, 14.85]], 1.0, () => 0);
+      dad.faceTowards(kid.root.position.x, kid.root.position.z); kid.faceTowards(dad.root.position.x, dad.root.position.z);
+      D.cut(this.rel(kid, 0.45, 1.3, -0.9), this.headOf(dad, -0.12), 36);
+      await this.line(dad, 'Don\'t forget your bag. Mum\'s put a letter in the front pocket. Read it tonight, not now.', 'kind', { look: kid, pose: 'present' });
+      this.wearBag(kid); audio.play('grab'); dad.setPose('idle');
+      await this.line(kid, 'Got it. Thanks, Dad.', 'happy', { look: dad, auto: 1.4 });
+      kid.faceTowards(mum.root.position.x, mum.root.position.z);
+      D.cut(V(-1.9, 1.25, 10.4), V(-1.9, 0.95, 14.5), 40);
+      await this.line(mum, 'And I made you flapjacks. They\'re in the tin, in your bag. Don\'t eat them all at once.', 'kind', { look: kid, pose: 'present' });
       mum.setPose('idle');
       // how do you say goodbye, with half the school watching from the windows?
       D.cut(this.rel(kid, 0.5, 1.35, -1.2), this.headOf(mum, -0.1), 38);
@@ -1111,8 +1192,8 @@ export class Game {
       void D.walk(minty, [[-0.45, 14.15]], 1.6);
       await D.wait(0.7);
       minty.setPose('grab'); audio.play('grab');
-      bag = this.satchel;
-      minty.hands[1].add(bag); bag.position.set(0, -0.2, 0.06); bag.rotation.set(0.3, 0, 0.2); bag.visible = true;
+      bag = this.satchel; this.dropStrap();
+      minty.hands[1].add(bag); bag.scale.setScalar(1); bag.position.set(0, -0.2, 0.06); bag.rotation.set(0.3, 0, 0.2); bag.visible = true;
       kid.setExpr('scared');
       await this.line(kid, this.kl('gasp'), 'scared', { look: minty, pose: 'reach' });
       minty.setPose('hold');
@@ -1192,7 +1273,10 @@ export class Game {
       minty.setPose('hold'); minty.setExpr('sneer');
       await this.line(minty, 'Oh, this? Finders keepers. There\'s a <i>letter</i> in it. "To my brave little..." I\'ll read the rest later.', 'sneer', { look: kid });
       kid.setExpr('angry');
-      for (const [c, x] of [[hugo, -0.4], [minty, -1.0], [piers, 0.45]] as [Character, number][]) void D.walk(c, [[x, 18.5], [x, 33.4], [10, 33.4]], 1.4);
+      // they leave along the left of the corridor, behind the camera, and turn the far corner on its outside line
+      for (const [c, x, z] of [[hugo, -0.6, 34.4], [minty, -1.2, 35.2]] as [Character, number, number][]) void D.walk(c, [[x, 18.5], [x, z], [10, z]], 1.4);
+      // Piers steps round behind the camera and follows Hugo
+      void D.walk(piers, [[-0.6, 14.3], [-0.6, 14.3]], 1.2).then(() => D.wait(0.9)).then(() => D.walk(piers, [[-0.6, 18.5], [-0.6, 34.4], [10, 34.4]], 1.5));
       D.cut(V(0.25, 1.35, 15.9), V(1.4, 1.2, 14.5), 40);
       rupert.setExpr('cold');
       await D.walk(rupert, [[1.0, 14.3]], 0.8, () => 0, Math.PI / 2 + 0.3);
