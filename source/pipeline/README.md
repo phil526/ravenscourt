@@ -30,3 +30,9 @@ Run with Blender as a Python module (`bpy`, Blender 5.x) and Node 22 with `@gltf
 - `mocap/bake.py` now takes walk, run, sprint (new, 15 clips) and idle from those takes. Side-on video can't see depth, so `square_up()` removes the guessed sideways tilt of the trunk (7 degrees on the walk), `flatten_trunk()` keeps hips, shoulders and head square over the mid-hip and levels the far ear and eye. The idle is stood straight from the ankles.
 - Re-baking a game model: `tools/decode.mjs` the shipped GLB, strip its animations (gltf-transform), `bake.py -- in.glb out.glb`, `tools/graft.mjs shipped.glb out.glb grafted.glb`, `tools/pack.mjs`. Done for all three kids and all four parents.
 - `src/render/skinned.ts` `straighten()` turns the lower spine every frame so the head sits over the hips: no sideways lean, a forward lean that grows with speed. Sitting and fight moves are left alone; reaching poses keep their forward lean.
+
+## 0.9.4 (28 Dec 2026): clips cleaned up with Neko Animator
+
+- Every clip of the three kids and four parents was measured and fixed with Neko Animator (neko-legends/neko-animation, MIT, pinned 0e694c7; kit and how-to in the project's shared `tools/neko-animator/`), driven over its MCP commands.
+- Fixes: feet that dipped below the floor (up to 4.6 cm on the parents' walk and sprint) are raised over those frames; in the standing moves (guard, jab, cross, hook, uppercut, wave) a planted foot that skated is pinned where it stands; the looping clips (walk, run, sprint, block) now meet end to start, so no hitch each cycle. Walk, run, sprint and sneak keep their in-place foot travel: the game moves the body and measures that travel for its speeds.
+- Route: Neko `export glb` of the shipped model -> `tools/graft.mjs shipped.glb neko.glb grafted.glb` -> `tools/pack.mjs` (TOL=1e-4 for mum_o). Check result: 308 real faults -> 7, all under 2 cm. The staff models (one clip each) were already clean.
